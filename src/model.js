@@ -60,5 +60,8 @@ export function makeEvent(raw) {
     submittedBy: rest.submittedBy ?? null,
     lizenz: rest.lizenz ?? null,
     terminlisteVoll: rest.terminlisteVoll === true,
+    // Nur für die Ortssuche, nicht Teil des fertigen Kalenders (siehe ortssuche.js).
+    ...(rest.plzOrt ? { plzOrt: rest.plzOrt } : {}),
+    ...(rest.ortSuche ? { ortSuche: rest.ortSuche } : {}),
   };
 }

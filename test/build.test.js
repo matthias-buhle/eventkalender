@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeEvent } from '../src/model.js';
 import { RADIUS_KM } from '../src/geo.js';
-import { runAll, pruefeLauf, ortsliste, mitEntfernung, einordnen, fertigstellen, aussortiertText, MAX_UEBERNAHME_TAGE } from '../src/build.js';
+import { runAll, pruefeLauf, ortsliste, mitEntfernung, nachOrtssuche, einordnen, fertigstellen, aussortiertText, MAX_UEBERNAHME_TAGE } from '../src/build.js';
 import { versionsInfo, schreibeVersion } from '../src/version.js';
 
 const NOW = new Date('2026-11-10T19:00:00Z'); // 20:00 Berlin, Dienstag 10.11.2026
@@ -512,4 +512,32 @@ test('S5: wirft das Einordnen, bleibt der Termin mit sprache null, Warnung, Summ
   assert.match(warnungen[0], /Kaputter Termin/);
   assert.match(warnungen[0], /kaputt/);
   assert.equal(r.events.length + Object.values(r.aussortiert).reduce((a, b) => a + b, 0), 3);
+});
+
+test('nachOrtssuche: fern fällt weg; ohne Ort nur dann, wenn die Quelle ihn verlangt (ortSuche)', () => {
+  const t = (title, over) => makeEvent({ sourceName: 'T', sourceId: title, sourceUrl: 'https://t.example/x', title, start: '2026-11-30T10:00:00+01:00', ...over });
+  const termine = [
+    t('nah', { lat: 50.95, lon: 14.3 }),
+    t('fern', { lat: 50.8162, lon: 12.3867 }),
+    t('ohne Ort', {}),
+    t('Landeszentrale ohne Ort', { ortSuche: 'Nirgendwo' }),
+    t('Landeszentrale nah', { ortSuche: 'Wilthen', lat: 51.0953, lon: 14.3947 }),
+  ];
+  assert.deepEqual(nachOrtssuche(termine).map((e) => e.title), ['nah', 'ohne Ort', 'Landeszentrale nah']);
+});
+
+test('fertigstellen entfernt die Hilfsfelder der Ortssuche', () => {
+  const e = makeEvent({ sourceName: 'T', sourceId: 'h', sourceUrl: 'https://t.example/x', title: 'Schau', start: '2026-11-30T10:00:00+01:00', plzOrt: '02708 Schönbach', ortSuche: 'Schönbach' });
+  assert.equal(e.plzOrt, '02708 Schönbach');
+  const [fertig] = fertigstellen([e]).events;
+  assert.equal('plzOrt' in fertig, false);
+  assert.equal('ortSuche' in fertig, false);
+});
+
+test('Zusammenführen: der Ortsname zum Nachschlagen bleibt nur bei dem Eintrag, dessen Koordinaten gelten', async () => {
+  const t = (name, over) => ({ name, config: {}, fetchEvents: async () => [makeEvent({ sourceName: name, sourceId: '1', sourceUrl: `https://${name}.example/x`, title: 'Gemeinsame Lesung', start: '2026-11-30T19:00:00+01:00', placeName: 'Haus Nirgendwo', ...over })] });
+  const { events } = await runAll({ sources: [t('landeszentrale', { ortSuche: 'Nirgendwo' }), t('ortsquelle', { lat: 50.95, lon: 14.3 })], http: {}, now: new Date('2026-11-29T10:00:00Z') });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].lat, 50.95);
+  assert.equal(events[0].ortSuche, undefined);
 });

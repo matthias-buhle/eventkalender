@@ -128,7 +128,8 @@ function ortsname(e) {
 
 /**
  * Liegt der Ort im Gebiet? Der Export liefert Koordinaten je Ort (GLAT/GLONG); fehlen sie, entscheidet der Ortsname
- * (Ortsverzeichnis des Projekts). Gibt { lat, lon } zurück (bei Ortsname ohne Koordinaten null/null) oder null.
+ * (Ortsverzeichnis des Projekts). Gibt { lat, lon } zurück (bei Ortsname ohne Koordinaten null/null, dazu für die
+ * Ortssuche plzOrt) oder null.
  */
 function verorten(e) {
   const lat = zahl(e._place_GLAT);
@@ -140,8 +141,10 @@ function verorten(e) {
   // dem Osten Sachsens kommen (01, 02, 09), und bei "Colditz OT Schönbach" entscheidet der Hauptort.
   const plz = cleanText(e._place_ZIP);
   if (plz && !/^0[129]/.test(plz)) return null;
-  const ort = resolvePlace(cleanText(e._place_CITY).split(/[,\s]+OT\s+/)[0]);
-  return ort && distanceKm(CENTER, ort) <= RADIUS_KM ? { lat: null, lon: null } : null;
+  const hauptort = cleanText(e._place_CITY).split(/[,\s]+OT\s+/)[0];
+  const ort = resolvePlace(hauptort);
+  if (!ort || distanceKm(CENTER, ort) > RADIUS_KM) return null;
+  return { lat: null, lon: null, plzOrt: plz ? `${plz} ${hauptort}` : null };
 }
 
 // Titel, die Kirchenmusik meinen, auch wenn die Genre-Erkennung des Projekts sie anders liest ("Orgel Punkt Drei" gilt dort als Punk).
@@ -191,6 +194,7 @@ export function zuEvent(roh, config = {}) {
     placeName,
     lat: lage.lat,
     lon: lage.lon,
+    plzOrt: lage.plzOrt,
     ticketStatus: detectStatus(titel),
     // Zugesagt sind nur Titel, Datum und Uhrzeit, Ort und Link: keine Beschreibung, kein Bild, keine Kontaktdaten.
     description: null,

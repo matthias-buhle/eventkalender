@@ -309,3 +309,9 @@ test('Gebiet ohne Koordinaten: bei "Ort OT Ortsteil" entscheidet der Hauptort', 
   for (const stadt of ['Colditz OT  Schönbach', 'Colditz, OT Schönbach']) assert.equal(await bleibt({ _place_ZIP: '', _place_CITY: stadt }), false, stadt);
   assert.equal(await bleibt({ _place_ZIP: '01855', _place_CITY: 'Sebnitz OT Schönbach' }), true);
 });
+
+test('Gebiet ohne Koordinaten: Postleitzahl und Hauptort gehen an die Ortssuche, mit Koordinaten nicht', async () => {
+  const events = await lade({}, [[ohneKoordinaten({ _place_ZIP: '02708', _place_CITY: 'Schönbach' }), eintrag('Christmette in Sebnitz')]]);
+  assert.equal(events.find((e) => e.placeName.startsWith('Gasthof')).plzOrt, '02708 Schönbach');
+  assert.equal(events.find((e) => e.title.startsWith('Christmette')).plzOrt, undefined);
+});

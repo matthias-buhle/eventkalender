@@ -317,3 +317,75 @@ test('erzeugeAbruf: User-Agent, Accept-Language, Zeitlimit; HTTP-Fehler werfen',
   assert.ok(aufrufe[0].init.signal instanceof AbortSignal);
   await assert.rejects(abruf('https://n.example/kaputt'), /429/);
 });
+
+// Postleitzahl: Der Namenstreffer gilt nur, wenn er zum Postleitzahlgebiet passt.
+const GEBIET = { lat: 51.0876, lon: 14.6645 }; // Mitte von 02708, laut Nominatim
+const SEBNITZ_SCHOENBACH = { lat: 50.9834, lon: 14.2283 };
+const SCHOENBACH = { lat: 51.0657, lon: 14.5655 };
+const antwort = (p) => [{ lat: String(p.lat), lon: String(p.lon) }];
+/** Wie fakeAbruf, Postleitzahlfragen stehen als "PLZ <zahl>" in der Tabelle. */
+function plzAbruf(antworten) {
+  const urls = [];
+  const abruf = async (url) => {
+    urls.push(new URL(url));
+    const p = new URL(url).searchParams;
+    return antworten[p.get('q') ?? `PLZ ${p.get('postalcode')}`] ?? [];
+  };
+  return { abruf, urls };
+}
+const mitPlz = (over) => ev({ placeName: 'Ausstellungszentrum, Schönbach', plzOrt: '02708 Schönbach', ...over });
+const lauf = (termine, abruf, cache = {}) => ergaenzeOrte(termine, { abruf, cache, heute: HEUTE, sleep: ohnePause });
+const lage = (e) => [e.lat, e.lon];
+
+test('Postleitzahl: ein gleichnamiger Ort weit weg wird durch den Ort im Postleitzahlgebiet ersetzt', async () => {
+  const { abruf, urls } = plzAbruf({ 'PLZ 02708': antwort(GEBIET), Schönbach: antwort(SCHOENBACH) });
+  const { events, cache, stats } = await lauf([mitPlz(SEBNITZ_SCHOENBACH)], abruf);
+  assert.deepEqual(lage(events[0]), [SCHOENBACH.lat, SCHOENBACH.lon]);
+  assert.equal(stats.treffer, 1);
+  assert.equal(urls.length, 2);
+  assert.equal(urls[0].searchParams.get('postalcode'), '02708');
+  assert.equal(urls[0].searchParams.get('countrycodes'), 'de');
+  assert.equal(urls[1].searchParams.get('bounded'), '1');
+  const [west, nord, ost, sued] = urls[1].searchParams.get('viewbox').split(',').map(Number);
+  assert.ok(west < GEBIET.lon && GEBIET.lon < ost && sued < GEBIET.lat && GEBIET.lat < nord);
+  assert.ok(ost - west < 0.5 && nord - sued < 0.4, 'der Kasten liegt eng um das Postleitzahlgebiet');
+  // Zweiter Lauf: keine neue Frage, gleiches Ergebnis.
+  const zweiter = plzAbruf({});
+  const danach = await lauf([mitPlz(SEBNITZ_SCHOENBACH)], zweiter.abruf, cache);
+  assert.equal(zweiter.urls.length, 0);
+  assert.deepEqual(lage(danach.events[0]), [SCHOENBACH.lat, SCHOENBACH.lon]);
+});
+
+test('Postleitzahl: liegt der Namenstreffer im Gebiet, bleibt er', async () => {
+  const { abruf, urls } = plzAbruf({ 'PLZ 02708': antwort(GEBIET) });
+  const vorher = mitPlz(SCHOENBACH);
+  const { events } = await lauf([vorher], abruf);
+  assert.deepEqual(events[0], vorher);
+  assert.equal(urls.length, 1);
+});
+
+test('Postleitzahl: ohne Koordinaten gilt der Ort im Gebiet, sonst die Mitte des Gebiets', async () => {
+  const mit = plzAbruf({ 'PLZ 02708': antwort(GEBIET), Schönbach: antwort(SCHOENBACH) });
+  assert.deepEqual(lage((await lauf([mitPlz({})], mit.abruf)).events[0]), [SCHOENBACH.lat, SCHOENBACH.lon]);
+  const ohne = plzAbruf({ 'PLZ 02708': antwort(GEBIET) });
+  assert.deepEqual(lage((await lauf([mitPlz({})], ohne.abruf)).events[0]), [GEBIET.lat, GEBIET.lon]);
+});
+
+test('Postleitzahl: unbekannte Postleitzahl oder Fehler lässt den Termin, wie er ist', async () => {
+  const vorher = mitPlz(SEBNITZ_SCHOENBACH);
+  assert.deepEqual((await lauf([vorher], plzAbruf({}).abruf)).events[0], vorher);
+  const kaputt = await lauf([vorher], async () => { throw new Error('503'); });
+  assert.deepEqual(kaputt.events[0], vorher);
+  assert.equal(kaputt.stats.fehler, 1);
+});
+
+test('Ortssuche der Landeszentrale: der Ort wird ohne Kasten gesucht, auch ein ferner Treffer gilt', async () => {
+  const CRIMMITSCHAU = { lat: 50.8162, lon: 12.3867 };
+  const { abruf, urls } = plzAbruf({ 'Crimmitschau, Sachsen': antwort(CRIMMITSCHAU) });
+  const termin = ev({ placeName: 'Tuchfabrik, Crimmitschau', ortSuche: 'Crimmitschau' });
+  const { events } = await lauf([termin], abruf);
+  assert.deepEqual(lage(events[0]), [CRIMMITSCHAU.lat, CRIMMITSCHAU.lon]);
+  assert.equal(urls.length, 1);
+  assert.equal(urls[0].searchParams.get('bounded'), null);
+  assert.equal(urls[0].searchParams.get('viewbox'), null);
+});

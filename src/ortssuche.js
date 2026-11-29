@@ -4,7 +4,12 @@ import { CENTER, distanceKm } from './geo.js';
  * Feinsuche der Orte über Nominatim (OpenStreetMap): Termine, die den Mittelpunkt der Region ihrer Quelle tragen
  * (ortRegionKm), werden als "<Spielstätte>, <Region>" nachgeschlagen; Termine, denen auch die Titelsuche in build.js
  * keine Koordinaten gab, mit ihrem Ortsnamen (nur in Deutschland, mindestens zwei Wörter). Ohne Treffer bleiben sie ohne
- * Koordinaten („Ort nicht genau bekannt“ auf der Seite). Jede Antwort, auch „kein Treffer“, wandert
+ * Koordinaten („Ort nicht genau bekannt“ auf der Seite).
+ * Zwei Sonderfälle: Nennt die Quelle die Postleitzahl (plzOrt), wird geprüft, ob die Koordinaten aus dem Ortsnamen dazu
+ * passen; wenn nicht, gilt der Ort im Postleitzahlgebiet (die Anfrage "PLZ Ort" taugt nicht, Nominatim übergeht dann die
+ * Zahl). Nennt eine landesweite Quelle einen Ort, den das Verzeichnis nicht kennt (ortSuche), wird er sachsenweit
+ * gesucht; was fern liegt oder unauffindbar bleibt, sortiert build.js aus.
+ * Jede Antwort, auch „kein Treffer“, wandert
  * in einen Zwischenspeicher, der von Lauf zu Lauf weitergereicht wird; dieselbe Frage wird so nie zweimal gestellt.
  * Bewusst fehlertolerant: keine Ausnahme verlässt ergaenzeOrte, ein Termin ohne Antwort bleibt, wie er war.
  *
@@ -20,6 +25,8 @@ const MAX_FEHLER_IN_FOLGE = 5;
 const MAX_FEHLER_GESAMT = 20;
 const MAX_DAUER_MS = 10 * 60_000;
 const AUFBEWAHREN_TAGE = 120;
+/** So weit darf ein Ort von der Mitte seines Postleitzahlgebiets liegen, um dazu zu passen. */
+const PLZ_NAH_KM = 12;
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -45,6 +52,10 @@ export function suchUrl(text) {
   const p = new URLSearchParams({ q: text, format: 'jsonv2', limit: '1', countrycodes: 'de', viewbox, bounded: '1' });
   return `${NOMINATIM}?${p}`;
 }
+
+const url = (felder) => `${NOMINATIM}?${new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'de', ...felder })}`;
+/** Ortsname in einem engen Kasten (±0,2° Länge, ±0,15° Breite) um die Mitte des Postleitzahlgebiets. */
+const urlNahe = (name, { lat, lon }) => url({ q: name, viewbox: [lon - 0.2, lat + 0.15, lon + 0.2, lat - 0.15].map((z) => z.toFixed(4)).join(','), bounded: '1' });
 
 /** Zerlegt "<Spielstätte>, Raum <Region>" bzw. "Raum <Region>" (siehe culturebase.js ortVon). */
 function regionsteile(placeName) {
@@ -79,14 +90,13 @@ function annahme(e) {
   return { mitte: { lat: e.lat, lon: e.lon }, km: e.ortRegionKm };
 }
 
-/** Wertet eine Nominatim-Antwort aus; wirft, wenn sie keine Liste ist. */
-function auswerten(antwort, e) {
+/** Wertet eine Nominatim-Antwort aus; wirft, wenn sie keine Liste ist. Ein Treffer zählt nur, wenn gilt(punkt) zustimmt. */
+function auswerten(antwort, gilt) {
   if (!Array.isArray(antwort)) throw new Error('Nominatim: unerwartete Antwort');
   const lat = Number.parseFloat(antwort[0]?.lat);
   const lon = Number.parseFloat(antwort[0]?.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return { lat: null, lon: null };
-  const { mitte, km } = annahme(e);
-  return distanceKm(mitte, { lat, lon }) <= km ? { lat, lon } : { lat: null, lon: null };
+  return gilt({ lat, lon }) ? { lat, lon } : { lat: null, lon: null };
 }
 
 /** Ein brauchbarer Eintrag: Koordinaten als endliche Zahlen oder lat:null (endgültig kein Treffer). */
@@ -95,18 +105,18 @@ function gueltig(v) {
   return v.lat === null || (Number.isFinite(v.lat) && Number.isFinite(v.lon));
 }
 
-/** Liegt ein gemerkter Treffer im Annahmeradius dieses Termins? Der Eintrag gilt je Suchtext, der Radius je Termin. */
-function imRadius(eintrag, e) {
+/** Liegt ein Treffer im Annahmeradius dieses Termins? Der Eintrag gilt je Suchtext, der Radius je Termin. */
+function imRadius(punkt, e) {
   const { mitte, km } = annahme(e);
-  return distanceKm(mitte, eintrag) <= km;
+  return distanceKm(mitte, punkt) <= km;
 }
 
 /**
- * Schlägt die Orte der Termine nach (siehe suchtexteFuer) und übernimmt Treffer im Annahmeradius.
+ * Schlägt die Orte der Termine nach (siehe oben und suchtexteFuer) und übernimmt brauchbare Treffer.
  * Statistik: treffer = mit frischer Antwort neu verortete Termine, ohneTreffer = frische Antworten ohne brauchbaren
  * Treffer, ausCache = aus dem mitgegebenen Zwischenspeicher beantwortete Fragen, fehler = gescheiterte Anfragen,
  * offen = Termine, deren Fragen wegen maxAnfragen, gehäufter Fehler (5 in Folge, 20 insgesamt) oder der Zeitgrenze
- * (10 Minuten für die ganze Suche) nicht gestellt wurden. Je Termin gibt es höchstens eine Frage.
+ * (10 Minuten für die ganze Suche) nicht gestellt wurden.
  * @param {import('./model.js').Event[]} events
  * @param {{abruf:(url:string)=>Promise<any>, cache?:Record<string,{lat:number|null, lon:number|null, zuletzt:string}>,
  *          heute:string, maxAnfragen?:number, sleep?:(ms:number)=>Promise<void>, jetzt?:()=>number}} opt
@@ -123,47 +133,63 @@ export async function ergaenzeOrte(events, { abruf, cache = {}, heute, maxAnfrag
   const genug = () => anfragen >= maxAnfragen || fehlerInFolge >= MAX_FEHLER_IN_FOLGE
     || stats.fehler >= MAX_FEHLER_GESAMT || jetzt() - beginn >= MAX_DAUER_MS;
 
+  /** Eine Frage, aus dem Zwischenspeicher oder frisch; null, wenn sie nicht gestellt werden konnte. */
+  async function frage(schluessel, adresse, gilt = () => true) {
+    let eintrag = Object.hasOwn(neuerCache, schluessel) && gueltig(neuerCache[schluessel]) ? neuerCache[schluessel] : null;
+    let frisch = false;
+    if (eintrag) {
+      // Eine in diesem Lauf schon gestellte Frage (zweiter Termin, gleicher Text) zählt nicht als Zwischenspeicher.
+      if (Object.hasOwn(alt, schluessel)) stats.ausCache += 1;
+    } else {
+      if (genug()) {
+        stats.offen += 1;
+        return null;
+      }
+      try {
+        if (anfragen > 0) await sleep(ABSTAND_MS);
+        anfragen += 1;
+        eintrag = { ...auswerten(await abruf(adresse), gilt), zuletzt: heute };
+        fehlerInFolge = 0;
+        frisch = true;
+      } catch {
+        stats.fehler += 1;
+        fehlerInFolge += 1;
+        return null; // nichts merken: beim nächsten Lauf wird erneut gefragt
+      }
+    }
+    neuerCache[schluessel] = { ...eintrag, zuletzt: heute };
+    benutzt.add(schluessel);
+    const punkt = eintrag.lat != null && eintrag.lon != null ? { lat: eintrag.lat, lon: eintrag.lon } : null;
+    return { punkt, frisch };
+  }
+
+  /** Die neue Lage eines Termins: { punkt, frisch }, punkt null = bleibt wie er ist; null = nichts zu erfahren. */
+  async function lageFuer(e) {
+    const [, plz, name] = /^(\d{5}) (.+)$/.exec(e.plzOrt ?? '') ?? [];
+    if (plz) {
+      const gebiet = await frage(`PLZ ${plz}`, url({ postalcode: plz }));
+      if (!gebiet?.punkt) return gebiet;
+      if (e.lat != null && distanceKm(gebiet.punkt, e) <= PLZ_NAH_KM) return null;
+      const nah = (p) => distanceKm(gebiet.punkt, p) <= PLZ_NAH_KM;
+      const ort = await frage(`${name} bei ${plz}`, urlNahe(name, gebiet.punkt), nah);
+      return ort && { punkt: ort.punkt ?? gebiet.punkt, frisch: gebiet.frisch || ort.frisch };
+    }
+    if (e.ortSuche) return frage(`Ort ${e.ortSuche}`, url({ q: `${e.ortSuche}, Sachsen` }));
+    const [text] = suchtexteFuer(e);
+    if (!text) return null;
+    const antwort = await frage(text, suchUrl(text), (p) => imRadius(p, e));
+    // Auch ein Treffer aus dem Zwischenspeicher oder von einem anderen Termin dieses Laufs muss im eigenen Radius liegen;
+    // sonst gilt er nur für diesen Termin als kein Treffer, der Eintrag bleibt.
+    if (antwort?.punkt && !antwort.frisch && !imRadius(antwort.punkt, e)) return { punkt: null, frisch: false };
+    return antwort;
+  }
+
   const ergebnis = [];
   for (const e of events) {
-    let fragen = [];
-    try { fragen = suchtexteFuer(e); } catch { /* unbrauchbarer Termin: bleibt, wie er ist */ }
-    let neu = e;
-    for (const text of fragen) {
-      let eintrag = Object.hasOwn(neuerCache, text) && gueltig(neuerCache[text]) ? neuerCache[text] : null;
-      let frisch = false;
-      if (eintrag) {
-        // Eine in diesem Lauf schon gestellte Frage (zweiter Termin, gleicher Text) zählt nicht als Zwischenspeicher.
-        if (Object.hasOwn(alt, text)) stats.ausCache += 1;
-      } else {
-        if (genug()) {
-          stats.offen += 1;
-          break;
-        }
-        try {
-          if (anfragen > 0) await sleep(ABSTAND_MS);
-          anfragen += 1;
-          const antwort = await abruf(suchUrl(text));
-          eintrag = { ...auswerten(antwort, e), zuletzt: heute };
-          fehlerInFolge = 0;
-          frisch = true;
-        } catch {
-          stats.fehler += 1;
-          fehlerInFolge += 1;
-          break; // nichts merken: beim nächsten Lauf wird erneut gefragt
-        }
-      }
-      neuerCache[text] = { ...eintrag, zuletzt: heute };
-      benutzt.add(text);
-      // Auch ein Treffer aus dem Zwischenspeicher oder von einem anderen Termin dieses Laufs muss im eigenen Radius liegen;
-      // sonst gilt er nur für diesen Termin als kein Treffer, der Eintrag bleibt.
-      if (eintrag.lat != null && eintrag.lon != null && (frisch || imRadius(eintrag, e))) {
-        neu = { ...e, lat: eintrag.lat, lon: eintrag.lon, country: 'DE', ortRegionKm: null };
-        if (frisch) stats.treffer += 1;
-        break;
-      }
-      if (frisch) stats.ohneTreffer += 1;
-    }
-    ergebnis.push(neu);
+    let lage = null;
+    try { lage = await lageFuer(e); } catch { /* unbrauchbarer Termin: bleibt, wie er ist */ }
+    if (lage?.frisch) stats[lage.punkt ? 'treffer' : 'ohneTreffer'] += 1;
+    ergebnis.push(lage?.punkt ? { ...e, ...lage.punkt, country: 'DE', ortRegionKm: null } : e);
   }
 
   // Alte, in diesem Lauf nicht gebrauchte Einträge verwerfen, damit die Datei nicht endlos wächst.

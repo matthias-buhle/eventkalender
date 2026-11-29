@@ -70,6 +70,12 @@ function text(feld) {
   return feld ? cleanText(entschluesseln(feld.wert)) : '';
 }
 
+/** "…, Schönbach, Sachsen, 02708, Deutschland" wird "02708 Schönbach"; ohne diese Form null. */
+function plzOrtAus(anschrift) {
+  const [, stadt, plz] = /,\s*([^,]+?)\s*,\s*Sachsen\s*,\s*(\d{5})\b/.exec(anschrift) ?? [];
+  return plz ? `${plz} ${stadt}` : null;
+}
+
 function zuEvent(roh, feedUrl) {
   const titel = text(roh.SUMMARY);
   const start = leseZeit(roh.DTSTART);
@@ -99,6 +105,7 @@ function zuEvent(roh, feedUrl) {
     hasTime: start.zeit !== null,
     // wie geliefert ("Neustädter Markthalle, Metzer Str. 1, Dresden, Sachsen, 01097, Deutschland"); die Verortung folgt später
     placeName: text(roh.LOCATION),
+    plzOrt: plzOrtAus(text(roh.LOCATION)),
     contact: { url },
     ticketStatus: /^CANCELLED$/i.test(roh.STATUS?.wert?.trim() ?? '') ? 'abgesagt' : detectStatus(titel),
     description: shorten(beschreibung, 300) || null,

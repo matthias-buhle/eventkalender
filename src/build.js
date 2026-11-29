@@ -39,7 +39,7 @@ export function einordnen(e) {
 function kopieOhneHinweis(e) {
   const kopie = {};
   for (const k of Object.keys(e)) {
-    if (k === 'genreQuelle') continue;
+    if (k === 'genreQuelle' || k === 'plzOrt' || k === 'ortSuche') continue;
     try { kopie[k] = e[k]; } catch { kopie[k] = null; }
   }
   return kopie;
@@ -60,7 +60,7 @@ export function fertigstellen(events) {
     }
     if (e === null || typeof e !== 'object') { fertig.push(e); continue; }
     try {
-      const { genreQuelle, ...rest } = einordnen(e);
+      const { genreQuelle, plzOrt, ortSuche, ...rest } = einordnen(e);
       fertig.push({ ...rest, sprache: spracheVon(rest) });
     } catch (fehler) {
       const rest = kopieOhneHinweis(e);
@@ -91,6 +91,14 @@ export function mitEntfernung(e) {
   const { lat, lon } = e;
   const km = lat != null && lon != null ? Math.round(distanceKm(CENTER, { lat, lon }) * 10) / 10 : null;
   return { ...e, distanceKm: km };
+}
+
+/**
+ * Nach der Ortssuche: neu rechnen und aussortieren, was außerhalb des Gebiets liegt. Ohne Koordinaten bleibt ein
+ * Termin sichtbar, außer seine Quelle ist landesweit und der Ort war nicht zu finden (ortSuche gesetzt).
+ */
+export function nachOrtssuche(events) {
+  return events.map(mitEntfernung).filter((e) => (e.distanceKm == null ? !e.ortSuche : e.distanceKm <= RADIUS_KM));
 }
 
 /** Ortsnamen, die das Ortsverzeichnis nicht kennt: aus gelieferten Terminen und aus dem, was der Adapter verworfen hat. */
@@ -211,7 +219,7 @@ async function main() {
   const rohdatenText = JSON.stringify({ generatedAt: now.toISOString(), quellen: rohdaten });
   for (const s of status) console.log(`${s.ok ? 'ok  ' : 'FEHL'} ${s.name}: ${s.count} Termine${s.error ? ` (${s.error}${s.uebernommen ? `; ${s.count} Termine vom Abruf am ${(s.lastOkAt ?? '').slice(0, 10)} übernommen` : ''})` : ''}`);
   pruefeLauf({ events: roh, status });
-  // Nur Orte mit Regionsmittelpunkt über Nominatim nachschlagen (Termine ohne Quellregion nicht); Fehler stoppen den Lauf nie.
+  // Ungenaue und unbekannte Orte sowie Orte mit Postleitzahl über Nominatim nachschlagen; Fehler stoppen den Lauf nie.
   // Der User-Agent hier bewusst ohne Kontaktangabe: keine persönlichen Daten an diesen Dienst.
   let verortet = roh;
   let orteCache = await readJson(new URL('orte-cache.json', outDir), {});
@@ -220,7 +228,7 @@ async function main() {
       abruf: erzeugeAbruf({ userAgent: 'Eventkalender-Ostsachsen/1.0 (privater Kalender)' }),
       cache: orteCache, heute: todayBerlin(now),
     });
-    verortet = orte.events.map(mitEntfernung).filter((e) => e.distanceKm == null || e.distanceKm <= RADIUS_KM);
+    verortet = nachOrtssuche(orte.events);
     orteCache = orte.cache;
     const s = orte.stats;
     console.log(`Orte: ${s.treffer} neu verortet, ${s.ohneTreffer} ohne Treffer, ${s.ausCache} aus dem Zwischenspeicher, ${s.fehler} Fehler, ${s.offen} offen`);

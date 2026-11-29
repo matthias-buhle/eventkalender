@@ -2,6 +2,7 @@ import * as cheerio from 'cheerio';
 import { makeEvent } from '../model.js';
 import { berlinIso, imFenster, plusTage } from '../time.js';
 import { cleanText, normalizeArt, shorten } from '../normalize.js';
+import { resolvePlace } from '../geo.js';
 
 export const name = 'slpb';
 
@@ -40,6 +41,9 @@ function ortAlsName(roh) {
   const haus = t.slice(komma + 1).trim();
   return haus ? `${haus}, ${stadt}` : stadt;
 }
+
+/** Die Karte nennt den Ort zuerst: "Crimmitschau, Tuchfabrik" → "Crimmitschau". */
+const stadtVon = (roh) => cleanText(roh).split(',')[0].trim();
 
 /** Der Typ ("Vortrag mit Diskussion", "Lesung", "Bildungsreise / Exkursion / Führung") als kurzer Titelzusatz. */
 function typZusatz(typ) {
@@ -102,6 +106,8 @@ function zuEvent(k) {
     end: endeIso && endeIso > startIso ? endeIso : null,
     hasTime: hatZeit,
     placeName: ortAlsName(k.ort),
+    // Landesweiter Kalender: ein Ort, den das Verzeichnis nicht kennt, wird gesucht und fällt weg, wenn er fern ist.
+    ortSuche: resolvePlace(stadtVon(k.ort)) ? null : stadtVon(k.ort),
     contact: { url: k.url },
     description: shorten(k.teaser, 300) || null,
   });

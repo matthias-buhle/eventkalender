@@ -115,3 +115,13 @@ test('flohmarkt: leseIcal ignoriert die Zeitzonenangaben und doppelte UIDs ersch
   assert.equal(leseIcal(vt + e + e).length, 2);
   assert.equal((await holen('2026-11-25', kalender(vt, e, e))).length, 1);
 });
+
+test('flohmarkt: Postleitzahl und Ort aus der Anschrift gehen an die Ortssuche', async () => {
+  const body = kalender(
+    ereignis('UID:a', 'SUMMARY:Markt A', 'DTSTART;VALUE=DATE:20261201', 'LOCATION:Dorfplatz\\, Hauptstr. 1\\, Schönbach\\, Sachsen\\, 02708\\, Deutschland'),
+    ereignis('UID:b', 'SUMMARY:Markt B', 'DTSTART;VALUE=DATE:20261201', 'LOCATION:Elbufer\\, Dresden'),
+  );
+  const events = await holen('2026-11-25', body);
+  assert.equal(finden(events, 'Markt A').plzOrt, '02708 Schönbach');
+  assert.equal(finden(events, 'Markt B').plzOrt, undefined);
+});

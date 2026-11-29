@@ -23,8 +23,12 @@ function merge(a, b) {
   const ort = nimmB ? b : a;
   const sources = [...a.sources];
   for (const s of b.sources) if (!sources.some((x) => x.name === s.name)) sources.push(s);
+  const { plzOrt, ortSuche, ...basis } = a;
   return {
-    ...a,
+    ...basis,
+    // Hilfsfelder der Ortssuche: der Name zum Suchen gehört zu den Koordinaten, die Postleitzahl prüft sie nur.
+    ...(plzOrt || b.plzOrt ? { plzOrt: plzOrt ?? b.plzOrt } : {}),
+    ...(ort.ortSuche ? { ortSuche: ort.ortSuche } : {}),
     sources,
     start: !a.hasTime && b.hasTime ? b.start : a.start,
     end: erster(a.end, b.end),

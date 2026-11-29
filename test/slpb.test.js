@@ -155,3 +155,10 @@ test('slpb: Seite ohne Karten ist ein Fehler', async () => {
   const http = { get: async () => ({ status: 200, body: '<html><body>leer</body></html>', url: LISTE }) };
   await assert.rejects(() => fetchEvents({ http, today: '2026-11-25', config }), /keine Termine/);
 });
+
+test('slpb: Orte, die das Ortsverzeichnis nicht kennt, werden zum Nachschlagen genannt', async () => {
+  const { events } = await holen({ horizonDays: 700 });
+  const crimmitschau = events.find((e) => e.placeName === 'Tuchfabrik, Crimmitschau');
+  assert.equal(crimmitschau.ortSuche, 'Crimmitschau');
+  assert.equal(finden(events, 'Die Lücke im Album').ortSuche, undefined, 'Zittau kennt das Verzeichnis');
+});

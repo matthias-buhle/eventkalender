@@ -29,7 +29,7 @@ function leseDetail(html, detailUrl) {
   const ld = extractSchemaEvents(html)[0] ?? null;
   const ortBox = $('.single-view-4-location');
   const ortName = cleanText(ortBox.children('p').first().text()) || ld?.location?.name || '';
-  const stadt = /\b\d{5}\s+([^\d]+?)\s*$/.exec(cleanText(ortBox.find('.tiny_p').last().text()))?.[1] ?? null;
+  const [, plz, stadt = null] = /\b(\d{5})\s+([^\d]+?)\s*$/.exec(cleanText(ortBox.find('.tiny_p').last().text())) ?? [];
   const orgBox = $('.single-view-4-organizer');
   const orgText = cleanText(orgBox.text().replace(/Veranstalter/, ''));
   const veranstalter = cleanText(orgBox.children('p').first().text());
@@ -38,6 +38,7 @@ function leseDetail(html, detailUrl) {
   return {
     ld,
     placeName: [ortName, stadt].filter(Boolean).join(', '),
+    plzOrt: plz ? `${plz} ${stadt}` : null,
     veranstalter,
     text: cleanText($('#single-view-4-content').text()) || cleanText(ld?.description),
     contact: { phone: normalizePhone(orgText), email: mail, url: extern ?? detailUrl },
@@ -58,6 +59,7 @@ function zuEvent(eintrag, detail) {
     end: endTag && endTag !== startTag ? berlinIso(endTag, null) : null,
     hasTime: false,
     placeName: detail?.placeName ?? '',
+    plzOrt: detail?.plzOrt,
     contact: detail?.contact ?? { url: eintrag.url },
     description: shorten(beschreibung, 300) || null,
   });

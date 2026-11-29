@@ -111,3 +111,10 @@ test('gefluegel: Veranstalter-Kontakt aus der Detailseite (Telefon, E-Mail, Link
 test('gefluegel: fällt die Liste aus, ist es ein Fehler', async () => {
   await assert.rejects(fetchEvents({ http: fakeHttp({ [LISTE]: '' }), today: TODAY, config }), /404/);
 });
+
+test('gefluegel: die Postleitzahl der Detailseite geht mit dem Ort an die Ortssuche', async () => {
+  const events = await fetchEvents({ http: fakeHttp(), today: TODAY, config });
+  assert.equal(events.find((e) => e.title === 'Kleintierschau Hainewalde').plzOrt, '02779 Hainewalde');
+  assert.equal(events.find((e) => e.title.startsWith('Kreisjunggeflügelschau')).plzOrt, '01855 Sebnitz');
+  assert.equal(events.find((e) => e.title.startsWith('Lokalschau Neusalza')).plzOrt, undefined);
+});
