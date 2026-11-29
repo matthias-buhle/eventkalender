@@ -39,24 +39,32 @@ test('suchtexteFuer: Regionstermin fragt "<Spielstätte>, <Region>", ohne Spiels
   assert.deepEqual(suchtexteFuer(ev({ placeName: 'Raum Bautzen', ...BAUTZEN, ortRegionKm: 15 })), []);
 });
 
-test('suchtexteFuer: ohne Quellregion keine Frage, auch ohne Koordinaten (Spezifikation: Titel, sonst Rest mit Vermerk)', () => {
-  assert.deepEqual(suchtexteFuer(ev({ placeName: 'Turnhalle, Kubschütz / Kreckwitz' })), []);
-  assert.deepEqual(suchtexteFuer(ev({ placeName: 'Unbekanntdorf' })), []);
-  assert.deepEqual(suchtexteFuer(ev({ placeName: 'Sebnitz', lat: 50.97, lon: 14.27 })), []);
-  assert.deepEqual(suchtexteFuer(ev({ placeName: '' })), []);
+test('suchtexteFuer: ohne Quellregion und ohne Koordinaten fragt der Ortsname, wie er ist', () => {
+  assert.deepEqual(suchtexteFuer(ev({ placeName: 'Radeberger Biertheater' })), ['Radeberger Biertheater']);
+  assert.deepEqual(suchtexteFuer(ev({ placeName: ' Adams Gasthof, Moritzburg ' })), ['Adams Gasthof, Moritzburg']);
 });
 
-test('Termine ohne Quellregion werden nicht nachgeschlagen und bleiben ohne Koordinaten', async () => {
-  const { abruf, urls } = fakeAbruf({ Nahdorf: [noerdlich(CENTER, 40)], 'Turnhalle, Kubschütz': [noerdlich(CENTER, 30)] });
-  const a = ev({ placeName: 'Nahdorf' });
-  const b = ev({ placeName: 'Turnhalle, Kubschütz' });
-  const { events, cache, stats } = await ergaenzeOrte([a, b], { abruf, cache: {}, heute: HEUTE, sleep: ohnePause });
-  assert.equal(urls.length, 0);
-  assert.equal(events[0], a);
-  assert.equal(events[1], b);
-  assert.equal(events[0].lat, null);
-  assert.deepEqual(cache, {});
-  assert.deepEqual(stats, { treffer: 0, ohneTreffer: 0, ausCache: 0, fehler: 0, offen: 0 });
+test('suchtexteFuer: keine Frage bei Koordinaten, einem einzelnen Wort, ohne Namen oder jenseits der Grenze', () => {
+  assert.deepEqual(suchtexteFuer(ev({ placeName: 'Stadthalle Sebnitz', lat: 50.97, lon: 14.27 })), []);
+  // Ein einzelnes Wort ("Rathaus") träfe irgendeinen Ort im Kasten.
+  assert.deepEqual(suchtexteFuer(ev({ placeName: 'Rathaus' })), []);
+  assert.deepEqual(suchtexteFuer(ev({ placeName: '' })), []);
+  assert.deepEqual(suchtexteFuer(ev({ placeName: 'Městské divadlo Varnsdorf', country: 'CZ' })), []);
+});
+
+test('Termine ohne Quellregion: jeder Treffer gilt, auch jenseits des Gebiets (build.js sortiert ihn dann aus)', async () => {
+  const antworten = { 'Radeberger Biertheater': [noerdlich(CENTER, 33)], 'Gasthof Ferndorf': [noerdlich(CENTER, 90)] };
+  const { abruf } = fakeAbruf(antworten);
+  const termine = ['Radeberger Biertheater', 'Gasthof Ferndorf', 'Turnhalle Nirgendwo'].map((placeName) => ev({ placeName }));
+  const erster = await ergaenzeOrte(termine, { abruf, cache: {}, heute: HEUTE, sleep: ohnePause });
+  const entfernung = (e) => (e.lat == null ? null : Math.round(distanceKm(CENTER, e)));
+  assert.deepEqual(erster.events.map(entfernung), [33, 90, null]);
+  assert.deepEqual(erster.stats, { treffer: 2, ohneTreffer: 1, ausCache: 0, fehler: 0, offen: 0 });
+  // Zweiter Lauf: alles aus dem Zwischenspeicher.
+  const zweiter = fakeAbruf(antworten);
+  const danach = await ergaenzeOrte(termine, { abruf: zweiter.abruf, cache: erster.cache, heute: HEUTE, sleep: ohnePause });
+  assert.equal(zweiter.urls.length, 0);
+  assert.deepEqual(danach.events.map(entfernung), [33, 90, null]);
 });
 
 test('Treffer in der Nähe wird übernommen', async () => {

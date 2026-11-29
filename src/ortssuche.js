@@ -1,10 +1,10 @@
 import { CENTER, distanceKm } from './geo.js';
 
 /**
- * Feinsuche der Orte über Nominatim (OpenStreetMap): nur Termine, die den Mittelpunkt der Region ihrer Quelle tragen
- * (ortRegionKm), werden als "<Spielstätte>, <Region>" nachgeschlagen. Termine ohne Quellregion fragen nicht: sie behalten,
- * was die Titelsuche in build.js ergab, sonst bleiben sie ohne Koordinaten („Ort nicht genau bekannt“ auf der Seite).
- * Jede Antwort, auch „kein Treffer“, wandert
+ * Feinsuche der Orte über Nominatim (OpenStreetMap): Termine, die den Mittelpunkt der Region ihrer Quelle tragen
+ * (ortRegionKm), werden als "<Spielstätte>, <Region>" nachgeschlagen; Termine, denen auch die Titelsuche in build.js
+ * keine Koordinaten gab, mit ihrem Ortsnamen (nur in Deutschland, mindestens zwei Wörter). Ohne Treffer bleiben sie ohne
+ * Koordinaten („Ort nicht genau bekannt“ auf der Seite). Jede Antwort, auch „kein Treffer“, wandert
  * in einen Zwischenspeicher, der von Lauf zu Lauf weitergereicht wird; dieselbe Frage wird so nie zweimal gestellt.
  * Bewusst fehlertolerant: keine Ausnahme verlässt ergaenzeOrte, ein Termin ohne Antwort bleibt, wie er war.
  *
@@ -61,15 +61,21 @@ function regionsteile(placeName) {
  * @returns {string[]}
  */
 export function suchtexteFuer(e) {
-  // Nur mit Quellregion (Mittelpunkt und Annahmeradius); alles andere fragt nicht.
-  if (e.ortRegionKm == null || e.lat == null || e.lon == null) return [];
+  if (e.ortRegionKm == null) {
+    // Ganz ohne Ort: der Name, wie er ist. Ein einzelnes Wort ("Rathaus") träfe irgendeinen Ort im Suchkasten.
+    const name = String(e.placeName ?? '').trim();
+    return e.lat == null && e.country === 'DE' && /\s/.test(name) ? [name] : [];
+  }
+  if (e.lat == null || e.lon == null) return [];
   const teile = regionsteile(e.placeName);
   if (!teile || !teile.spielstaette || !teile.region) return [];
   return [`${teile.spielstaette}, ${teile.region}`];
 }
 
-/** Mittelpunkt und Radius, in dem ein Treffer für diesen Termin gilt (nur Termine mit Quellregion fragen). */
+/** Mittelpunkt und Radius, in dem ein Treffer für diesen Termin gilt. */
 function annahme(e) {
+  // Ohne Quellregion gilt jeder Treffer im Suchkasten; was jenseits des Gebiets liegt, sortiert build.js aus.
+  if (e.ortRegionKm == null) return { mitte: CENTER, km: Infinity };
   return { mitte: { lat: e.lat, lon: e.lon }, km: e.ortRegionKm };
 }
 

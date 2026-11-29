@@ -1,5 +1,5 @@
 import { makeEvent } from '../model.js';
-import { imFenster, plusTage } from '../time.js';
+import { berlinIso, imFenster, plusTage } from '../time.js';
 import { fetchApiEvents, lizenzAus } from './satourn-api.js';
 import { cleanText, detectStatus, normalizeArt, normalizePhone, shorten } from '../normalize.js';
 
@@ -9,6 +9,13 @@ export const name = 'satourn';
 const statusAus = (...teile) => detectStatus(teile.filter(Boolean).join(' '));
 
 // --- sebnitz.org: eingebettetes JSON (Daten der Tourismusdatenbank, Lizenz je Termin) ---
+
+/** hideEnd blendet die Endzeit aus; bei ganztägigen mehrtägigen Terminen bleibt der letzte Tag. */
+function endeVon(o) {
+  if (!o.hideEnd) return o.end ?? null;
+  const letzter = o.end?.slice(0, 10);
+  return o.allDay && letzter > o.start.slice(0, 10) ? berlinIso(letzter, null) : null;
+}
 
 function ausSebnitz(html, config, heute, letzterTag) {
   const treffer = /<script[^>]*id="event-data"[^>]*>([\s\S]*?)<\/script>/.exec(html);
@@ -29,7 +36,7 @@ function ausSebnitz(html, config, heute, letzterTag) {
         title: cleanText(e.title),
         art: normalizeArt((e.categories ?? []).join(' '), e.title),
         start: o.start,
-        end: o.hideEnd ? null : (o.end ?? null),
+        end: endeVon(o),
         hasTime: !o.allDay,
         placeName: [e.venue, e.city].filter(Boolean).join(', '),
         lat: e.geo?.latitude ?? null,

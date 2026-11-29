@@ -140,3 +140,17 @@ test('satourn: fällt der API-Teil aus, ist das ein Fehler', async () => {
 test('satourn: fallen beide aus, ist es ein Fehler', async () => {
   await assert.rejects(fetchEvents({ http: fakeHttp({ sebnitz: null, api: null }), today: TODAY_API, config }), /404/);
 });
+
+test('satourn: verstecktes Ende eines mehrtägigen ganztägigen Termins behält den letzten Tag', async () => {
+  const termin = (id, felder) => ({ id, title: `Termin ${id}`, url: '/x', city: 'Sebnitz', occurrences: [{ start: '2026-11-05T00:00:00+01:00', hideEnd: true, allDay: true, ...felder }] });
+  const seite = `<script id="event-data" type="application/json">${JSON.stringify({ events: [
+    termin('mehr', { end: '2026-11-20T23:59:00+01:00' }),
+    termin('ein', { start: '2026-11-12T00:00:00+01:00', end: '2026-11-12T23:59:00+01:00' }),
+    termin('zeit', { start: '2026-11-12T18:00:00+01:00', end: '2026-11-13T23:59:00+01:00', allDay: false }),
+  ] })}</script>`;
+  const events = await fetchEvents({ http: fakeHttp({ sebnitz: seite }), today: TODAY_API, config });
+  const ende = (id) => events.find((e) => e.title === `Termin ${id}`)?.end;
+  assert.equal(ende('mehr'), '2026-11-20T00:00:00+01:00', 'läuft am 11.11. noch');
+  assert.equal(ende('ein'), null);
+  assert.equal(ende('zeit'), null);
+});

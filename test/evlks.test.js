@@ -294,3 +294,18 @@ test('zuEvent wirft nie, auch bei Müll', () => {
   }
   assert.equal(bewerte(undefined), null);
 });
+
+const ohneKoordinaten = (felder) => abwandlung('Adventsmusik zum Zuhören', { _place_GLAT: '', _place_GLONG: '', _place_NAME: 'Gasthof', ...felder });
+// Der Adapter meldet eine leere Liste als Störung: ein zweiter, gültiger Eintrag läuft mit.
+const bleibt = async (felder) => (await lade({}, [[ohneKoordinaten(felder), eintrag('Christmette in Sebnitz')]])).some((e) => e.placeName.startsWith('Gasthof'));
+
+test('Gebiet ohne Koordinaten: gleichnamiger Ort mit fremder Postleitzahl bleibt draußen', async () => {
+  // Echter Fall: Schönbach bei Colditz, nicht das Schönbach bei Sebnitz.
+  assert.equal(await bleibt({ _place_ZIP: '01855', _place_CITY: 'Schönbach' }), true);
+  assert.equal(await bleibt({ _place_ZIP: '04680', _place_CITY: 'Schönbach' }), false);
+});
+
+test('Gebiet ohne Koordinaten: bei "Ort OT Ortsteil" entscheidet der Hauptort', async () => {
+  for (const stadt of ['Colditz OT  Schönbach', 'Colditz, OT Schönbach']) assert.equal(await bleibt({ _place_ZIP: '', _place_CITY: stadt }), false, stadt);
+  assert.equal(await bleibt({ _place_ZIP: '01855', _place_CITY: 'Sebnitz OT Schönbach' }), true);
+});

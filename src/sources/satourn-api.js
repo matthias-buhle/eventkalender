@@ -54,6 +54,35 @@ function artAus(typen, titel) {
   return normalizeArt('', titel);
 }
 
+const mitUhrzeit = (start) => /T/.test(start) && !/T00:00:00/.test(start); // nur Datum oder Mitternacht: keine Uhrzeit
+
+/**
+ * Blendet die Quelle die Endzeit aus (hideEnd), fehlt im Format schemaorg auch der letzte Tag: ein Markt vom 27.11. bis
+ * 22.12. stünde nur am 27.11. Das Format ET2014A nennt die Zeiträume; ein zweiter Abruf holt sie, nur wenn es
+ * ganztägige Termine ohne Ende gibt, und nur durchgehende Zeiträume (ohne Wochentage und Wiederholregel) zählen.
+ * Scheitert er, bleibt es beim Starttag.
+ */
+async function ergaenzeEnden(http, url, body) {
+  const offen = (e) => typeof e?.startDate === 'string' && !e.endDate && !mitUhrzeit(e.startDate);
+  if (!body.some(offen)) return body;
+  let items;
+  try {
+    const adresse = new URL(url);
+    adresse.searchParams.set('template', 'ET2014A.json');
+    ({ items } = (await http.get(adresse.href, { as: 'json' })).body);
+  } catch {
+    return body;
+  }
+  const zeitraeume = new Map(liste(items).map((i) => [i?.global_id, liste(i?.timeIntervals)]));
+  return body.map((e) => {
+    if (!offen(e)) return e;
+    const beginn = Date.parse(e.startDate);
+    const passend = (zeitraeume.get(text(liste(e.identifier)[0])) ?? []).find((z) => !z.freq && !liste(z.weekdays).length
+      && Date.parse(z.start) === beginn && text(z.end).slice(0, 10) > e.startDate.slice(0, 10));
+    return passend ? { ...e, endDate: berlinIso(passend.end.slice(0, 10), null) } : e;
+  });
+}
+
 function zuEvent(e, config, voll) {
   const titel = cleanText(e.name);
   const start = text(e.startDate);
@@ -79,7 +108,7 @@ function zuEvent(e, config, voll) {
     art: artAus(e['@type'], titel),
     start,
     end: text(e.endDate) || null,
-    hasTime: /T/.test(start) && !/T00:00:00/.test(start), // nur Datum oder Mitternacht: keine Uhrzeit
+    hasTime: mitUhrzeit(start),
     placeName: [text(ort.name), text(ort.address?.addressLocality)].filter(Boolean).join(', '),
     lat,
     lon,
@@ -93,7 +122,8 @@ function zuEvent(e, config, voll) {
 }
 
 /**
- * SaTourN-Open-Data-API (Tourismus Sachsen): ein Abruf je Lauf für den Umkreis um Sebnitz.
+ * SaTourN-Open-Data-API (Tourismus Sachsen): ein Abruf je Lauf für den Umkreis um Sebnitz, ein zweiter für fehlende
+ * Enddaten (siehe ergaenzeEnden).
  * Jeder Eintrag ist ein einzelner Termin; das Zeitfenster filtert der Adapter selbst, weil die API
  * alle Termine eines gewählten Datensatzes liefert.
  */
@@ -129,7 +159,7 @@ export async function fetchApiEvents({ http, today, config }) {
     proDatensatz.set(schluessel(e), (proDatensatz.get(schluessel(e)) ?? 0) + 1);
   }
 
-  const events = body
+  const events = (await ergaenzeEnden(http, url, body))
     .filter((e) => e && typeof e === 'object' && typeof e.startDate === 'string' && imFenster(e.startDate, e.endDate ?? null, today, letzterTag))
     .map((e) => zuEvent(e, config, proDatensatz.get(schluessel(e)) >= TERMINE_JE_DATENSATZ))
     .filter(Boolean);

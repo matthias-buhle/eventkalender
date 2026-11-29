@@ -15,13 +15,15 @@ const config = {
 };
 
 /** Fake-Client: liefert den Body und merkt sich die abgerufenen Adressen. */
-function fakeHttp(body = fixture) {
+function fakeHttp(body = fixture, intervalle = { items: [] }) {
   const abgerufen = [];
   return {
     abgerufen,
     get: async (url) => {
       abgerufen.push(url);
-      return { status: 200, body, url };
+      if (!url.includes('template=ET2014A.json')) return { status: 200, body, url };
+      if (intervalle instanceof Error) throw intervalle;
+      return { status: 200, body: intervalle, url };
     },
   };
 }
@@ -34,10 +36,14 @@ const einzeln = (events, titel) => {
   return treffer[0];
 };
 
-test('ruft die API genau einmal mit den festen Parametern ab', async () => {
+test('ruft die API mit den festen Parametern ab, ein zweites Mal nur für fehlende Enddaten', async () => {
+  const vollstaendig = fakeHttp([fixture[0]]);
+  await fetchApiEvents({ http: vollstaendig, today: TODAY, config });
+  assert.equal(vollstaendig.abgerufen.length, 1, 'alle haben ein Ende: kein zweiter Abruf');
   const http = fakeHttp();
   await fetchApiEvents({ http, today: TODAY, config });
-  assert.equal(http.abgerufen.length, 1);
+  assert.equal(http.abgerufen.length, 2);
+  assert.equal(http.abgerufen[1], http.abgerufen[0].replace('template=schemaorg', 'template=ET2014A.json'));
   const url = http.abgerufen[0];
   assert.ok(url.startsWith('https://meta.et4.de/rest.ashx/search/?'), url);
   for (const teil of [
@@ -214,4 +220,45 @@ test('terminlisteVoll zählt die Antwort, nicht das Zeitfenster', async () => {
   const events = await lade({}, body);
   assert.equal(events.length, 20);
   assert.ok(events.every((e) => e.terminlisteVoll === true));
+});
+
+// Ein Markt, dessen Ende die Quelle nicht anzeigt (hideEnd): schemaorg nennt dann nur den ersten Tag.
+const MARKT = { ...fixture[2], identifier: ['e_markt'], name: 'Wenzelsmarkt', startDate: '2026-11-27T00:00:00+01:00', endDate: undefined };
+const intervall = (felder = {}) => ({
+  items: [{ global_id: 'e_markt', timeIntervals: [{ start: '2026-11-27T00:00:00+01:00', end: '2026-12-22T23:59:00+01:00', hideEnd: true, interval: 1, ...felder }] }],
+});
+const markt = async ({ today = TODAY, antwort = intervall(), eintrag = MARKT } = {}) => (
+  await fetchApiEvents({ http: fakeHttp([eintrag], antwort), today, config })
+)[0];
+
+test('Verstecktes Ende: der letzte Tag kommt aus den Intervallen', async () => {
+  const e = await markt();
+  assert.equal(e.end, '2026-12-22T00:00:00+01:00');
+  assert.equal(e.hasTime, false);
+});
+
+test('Verstecktes Ende: ein schon laufender Markt bleibt im Fenster', async () => {
+  const e = await markt({ today: '2026-11-29' });
+  assert.equal(e.start, '2026-11-27T00:00:00+01:00');
+  assert.equal(e.end, '2026-12-22T00:00:00+01:00');
+});
+
+test('Verstecktes Ende: wiederkehrende, eintägige und fremde Intervalle ändern nichts', async () => {
+  for (const antwort of [
+    intervall({ weekdays: ['Saturday'] }),
+    intervall({ freq: 'Daily' }),
+    intervall({ end: '2026-11-27T23:59:00+01:00' }),
+    intervall({ start: '2026-12-04T00:00:00+01:00' }),
+    { items: [{ ...intervall().items[0], global_id: 'e_anders' }] },
+  ]) assert.equal((await markt({ antwort })).end, null, JSON.stringify(antwort));
+});
+
+test('Verstecktes Ende: Termine mit Uhrzeit bleiben, wie sie sind', async () => {
+  const start = '2026-11-27T16:00:00+01:00';
+  const e = await markt({ eintrag: { ...MARKT, startDate: start }, antwort: intervall({ start }) });
+  assert.equal(e.end, null);
+});
+
+test('Verstecktes Ende: scheitert der zweite Abruf, bleiben die Termine', async () => {
+  for (const antwort of [new Error('HTTP 500'), { fehler: 1 }, null]) assert.equal((await markt({ antwort })).end, null);
 });

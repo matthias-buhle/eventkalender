@@ -136,7 +136,11 @@ function verorten(e) {
   if (lat !== null && lon !== null && (lat !== 0 || lon !== 0)) {
     return distanceKm(CENTER, { lat, lon }) <= RADIUS_KM ? { lat, lon } : null;
   }
-  const ort = resolvePlace(cleanText(e._place_CITY));
+  // Gleichnamige Orte gibt es mehrfach (Schönbach bei Colditz und bei Sebnitz): eine genannte Postleitzahl muss aus
+  // dem Osten Sachsens kommen (01, 02, 09), und bei "Colditz OT Schönbach" entscheidet der Hauptort.
+  const plz = cleanText(e._place_ZIP);
+  if (plz && !/^0[129]/.test(plz)) return null;
+  const ort = resolvePlace(cleanText(e._place_CITY).split(/[,\s]+OT\s+/)[0]);
   return ort && distanceKm(CENTER, ort) <= RADIUS_KM ? { lat: null, lon: null } : null;
 }
 
