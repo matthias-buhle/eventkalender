@@ -1,6 +1,8 @@
 // Inhalt des Fensters "Über Bühnenlicht": wofür die Seite da ist, woher die Termine kommen, Lizenzen, Datenschutz, Anbieter und Kontakt.
 // Alles als DOM über textContent, nie über innerHTML.
 
+import { ZAEHLER_KURZNAME } from './zaehler.js';
+
 /** Kontaktadresse des Projekts (Rückfragen, Löschwünsche). Auf null gesetzt entfällt die Zeile. */
 export const KONTAKT_MAIL = 'buehnenlicht@mbuhle.de';
 
@@ -273,12 +275,14 @@ function quelleEintrag(doc, q) {
 
 /**
  * Der Inhalt des Fensters "Über Bühnenlicht", in aufklappbaren Abschnitten; nur "Wofür" ist beim Öffnen aufgeklappt.
- * @param {{kontaktMail?: string|null, version?: {version:string, commit?:string|null, gebaut?:string}|null}} [optionen]
+ * @param {{kontaktMail?: string|null, version?: {version:string, commit?:string|null, gebaut?:string}|null, zaehler?: string}} [optionen]
  *   kontaktMail: Adresse für Rückfragen und Löschwünsche; ohne sie entfällt die Zeile.
+ *   zaehler: Kurzname bei GoatCounter (zaehler.js); leer heißt, es wird nicht gezählt.
  *   version: Angaben aus data/version.json; ohne sie entfällt die Versionszeile.
  */
 export function renderUeber(doc, optionen = {}) {
   const mail = optionen.kontaktMail === undefined ? KONTAKT_MAIL : optionen.kontaktMail;
+  const zaehler = optionen.zaehler === undefined ? ZAEHLER_KURZNAME : optionen.zaehler;
   const wurzel = el(doc, 'div', 'ueber');
 
   const wofuer = abschnitt(doc, 'Wofür', true);
@@ -342,7 +346,10 @@ export function renderUeber(doc, optionen = {}) {
   tm.append(link(doc, 'Datenschutzerklärung von Ticketmaster', 'https://privacy.ticketmaster.de/de/privacy-policy#privacy-notice'), '.');
   const datenschutz = abschnitt(doc, 'Datenschutz');
   datenschutz.inhalt.append(
-    el(doc, 'p', null, 'Die Seite setzt keine Cookies und keine Zähler. Auf dem Gerät werden nur deine Filter (Rubriken, Unterfilter, '
+    el(doc, 'p', null, (zaehler
+      ? 'Die Seite setzt keine Cookies. Seitenaufrufe werden anonym gezählt (GoatCounter). '
+      : 'Die Seite setzt keine Cookies und keine Zähler. ')
+      + 'Auf dem Gerät werden nur deine Filter (Rubriken, Unterfilter, '
       + 'Mittelpunkt, Umkreis, Tschechien), das Design und die zuletzt geladenen Termine gemerkt. Zeitraum und Suche werden nicht gemerkt.'),
     tm,
   );

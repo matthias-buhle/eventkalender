@@ -8,6 +8,7 @@ import { zeilenAus, zeilenNachTagen } from './serien.js';
 import { renderUeber } from './ueber.js';
 import { baueFilterseite } from './filterseite.js';
 import { ansichtNachPopstate, filterAendernPerZurueck, fensterZustand, zusammenfassungMitSuche } from './ansicht.js';
+import { zaehleAufruf } from './zaehler.js';
 
 const LADEFEHLER = 'Die Termine konnten nicht geladen werden. Bitte später erneut versuchen.';
 
@@ -276,6 +277,7 @@ async function start() {
 }
 
 start();
+zaehleAufruf(new Image(), window.location.hostname); // einmal je Seitenaufruf
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => { /* ohne Service Worker kein Offline-Betrieb */ });

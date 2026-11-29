@@ -172,3 +172,16 @@ test('Datenschutz: nennt, was wirklich gemerkt wird (Filter ohne Zeitraum und Su
   }
   assert.match(datenschutz, /Zeitraum und Suche werden nicht gemerkt/);
 });
+
+test('Datenschutz: mit Zähler steht der Zählhinweis da und nicht mehr "keine Zähler"', () => {
+  const datenschutz = abschnittMit(renderUeber(document, { zaehler: 'beispielzaehler' }), 'Datenschutz').textContent;
+  assert.match(datenschutz, /keine Cookies\. Seitenaufrufe werden anonym gezählt \(GoatCounter\)\./);
+  assert.ok(!datenschutz.includes('keine Zähler'));
+  assert.match(datenschutz, /Zeitraum und Suche werden nicht gemerkt/);
+});
+
+test('Datenschutz: ohne Zähler bleibt "keine Cookies und keine Zähler"', () => {
+  const datenschutz = abschnittMit(renderUeber(document, { zaehler: '' }), 'Datenschutz').textContent;
+  assert.match(datenschutz, /keine Cookies und keine Zähler/);
+  assert.ok(!datenschutz.includes('GoatCounter'));
+});
