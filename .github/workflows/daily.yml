@@ -82,6 +82,7 @@ jobs:
           DEEPL_API_KEY: ${{ secrets.DEEPL_API_KEY }}
           DRESDEN_API_KEY: ${{ secrets.DRESDEN_API_KEY }}
           DRESDEN_API_SECRET: ${{ secrets.DRESDEN_API_SECRET }}
+          DRESDEN_API_LESEKEY: ${{ secrets.DRESDEN_API_LESEKEY }}
           EVENTKALENDER_CONTACT: ${{ vars.EVENTKALENDER_CONTACT }}
 
       - name: Seite zusammenstellen

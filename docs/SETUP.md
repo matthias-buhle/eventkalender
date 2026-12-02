@@ -135,26 +135,28 @@ steht eine Zeile „Orte: …“. Einträge, die 120 Tage nicht mehr vorkamen, w
 
 ## 7c. Zugangsdaten für den Dresdner Veranstaltungskalender (du)
 
-Die Dresden Marketing GmbH hat die Schnittstelle `veranstaltungen-api.dresden.de` erlaubt und dir per Mail
-(Betreff „API-Zugang“) zwei Werte geschickt: **API-Key** und **API-Secret**. Sie gehören an genau zwei Stellen,
-nie in den Chat, nie in eine Datei, die Git mitnimmt.
+Die Dresden Marketing GmbH hat die Schnittstelle `veranstaltungen-api.dresden.de` erlaubt. Es gibt zwei Zugänge:
 
-**1. Bei GitHub, für den täglichen Lauf.** Jeder Befehl fragt nach dem Wert; füge ihn dort ein:
+- **Nur-Lese-Schlüssel für die API v1** (per Mail am 02.12.2026). Den nutzt die Quelle, sobald er da ist.
+- **API-Key und API-Secret für die API v2** (per Mail am 24.11.2026, Betreff „API-Zugang“). Die Anmeldung dort scheitert
+  bisher an der Gegenseite („Client id was not found“, zuletzt am 02.12.2026). Der Weg bleibt im Programm für später.
+
+Die Werte gehören an genau zwei Stellen, nie in den Chat, nie in eine Datei, die Git mitnimmt.
+
+**1. Bei GitHub, für den täglichen Lauf.** Der Befehl fragt nach dem Wert; füge ihn dort ein:
 
 ```bash
-gh secret set DRESDEN_API_KEY
+gh secret set DRESDEN_API_LESEKEY
 ```
 
-```bash
-gh secret set DRESDEN_API_SECRET
-```
-
-**Erwartet:** zweimal „✓ Set Actions secret …“.
+**Erwartet:** „✓ Set Actions secret DRESDEN_API_LESEKEY …“; `gh secret list` nennt den Namen danach.
+Für die API v2 gehören auf dieselbe Weise `DRESDEN_API_KEY` und `DRESDEN_API_SECRET` dazu.
 
 **2. Auf deinem Rechner, für einen Probeabruf.** Lege im Projektordner eine Datei mit dem Namen `.env` an
-(der Punkt gehört dazu), mit genau diesen zwei Zeilen und deinen Werten hinter dem Gleichheitszeichen, ohne Anführungszeichen:
+(der Punkt gehört dazu), mit deinen Werten hinter dem Gleichheitszeichen, ohne Anführungszeichen:
 
 ```
+DRESDEN_API_LESEKEY=hier-der-lese-schluessel
 DRESDEN_API_KEY=hier-den-key
 DRESDEN_API_SECRET=hier-das-secret
 ```
@@ -162,18 +164,25 @@ DRESDEN_API_SECRET=hier-das-secret
 Die Datei steht in `.gitignore`; Git lädt sie nie hoch. `npm run build` liest sie von selbst, wenn sie da ist.
 **Prüfen:** `git status` darf die Datei `.env` nicht nennen.
 
-**Was die Quelle macht:** Sie meldet sich einmal je Lauf an (der Token gilt 24 Stunden und steht nur im Kopf der Anfrage,
-nie in einer Adresse oder im Protokoll) und holt dann die Termine der nächsten 90 Tage, 500 je Seite. Sie **liest nur**;
-dieselben Zugangsdaten dürften auch Termine anlegen und ändern, dafür gibt es im Programm keinen Code.
-Übernommen werden nur Termine, die der Datensatz als offene Daten kennzeichnet (`open_data`), keine Online-Termine;
-vom Veranstalter nur der Name der Spielstätte und die Webseite, keine Ansprechperson, Mail oder Telefonnummer.
-Fehlen die Zugangsdaten, meldet die Quelle „keine Zugangsdaten“ und der Lauf geht normal weiter.
+**Was die Quelle macht:** Mit dem Nur-Lese-Schlüssel schickt sie ihn in der Kopfzeile `api-authorisation-key` mit
+(nie in einer Adresse oder im Protokoll) und holt die Termine der nächsten 90 Tage, 100 je Seite (Seiten zu 500 brechen
+mit HTTP 500 ab), dazu einmal die Liste der Kategorien. Ohne den Schlüssel meldet sie sich über die API v2 an (der Token
+gilt 24 Stunden) und übernimmt dort nur Termine mit `open_data`. Sie **liest nur**. Keine Online-Termine; vom Veranstalter
+nur der Name der Spielstätte und die Webseite, keine Ansprechperson, Mail oder Telefonnummer; keine Bilder.
+Fehlen alle Zugangsdaten, meldet die Quelle „keine Zugangsdaten“ und der Lauf geht normal weiter.
 
-**Noch ausgeschaltet.** In `sources.json` steht die Quelle `dresden` auf `"enabled": false`. Vor dem Einschalten muss ein
-Probeabruf an einem echten Datensatz zeigen: welche Lizenz die Daten nennen und wie der Urheber genannt wird, ob
-Beschreibung und Kategorie mitkommen, ob die Uhrzeiten stimmen, wie viele Termine es sind und welche Adresse als
-Ausweich-Link (`fallbackUrl`) taugt. Beim Einschalten gehört ein Eintrag in `QUELLEN` und `GRUPPEN` in `site/js/ueber.js`
-dazu, sonst schlägt `npm test` fehl. Die Beschreibung der Schnittstelle: <https://veranstaltungen-api.dresden.de/api/doc/v2>.
+**Probeabruf vom 02.12.2026 (API v1):** 3515 Termine in 90 Tagen, nach dem Filtern 3294 (803 verschiedene Titel),
+fast alle mit Uhrzeit, Ende, Beschreibung und Koordinaten, 2354 mit Ticket-Link. Vor allem Dresden, Radebeul, Meißen,
+Moritzburg. Ein Lizenzfeld gibt es nicht; nur die Bilder nennen Urheber (die übernimmt die Quelle nicht).
+Auffällig: viele Ausstellungen mit einem Termin je Öffnungstag (bis zu 120 je Titel, „Dauerausstellungen“ 93),
+130 Einträge laufen schon seit Monaten oder Jahren (bis 2029), 179 doppelte Termine, ein Jahr als „0202“.
+Die Kategorien sind grob (10 Stück wie „Bühne & Musik“); gut die Hälfte bleibt bei der Art „sonstiges“.
+
+**Noch ausgeschaltet.** In `sources.json` steht die Quelle `dresden` auf `"enabled": false`. Vor dem Einschalten:
+Dresden Marketing nach Lizenz und gewünschter Namensnennung fragen, über Dauerausstellungen und jahrelang laufende
+Einträge entscheiden und eine Ausweichadresse (`fallbackUrl`) wählen. Beim Einschalten gehört ein Eintrag in `QUELLEN`
+und `GRUPPEN` in `site/js/ueber.js` dazu, sonst schlägt `npm test` fehl. Beschreibung der Schnittstelle:
+<https://veranstaltungen-api.dresden.de/api/doc/v1> (v2: <https://veranstaltungen-api.dresden.de/api/doc/v2>).
 
 ## 8. Ersten Lauf starten
 

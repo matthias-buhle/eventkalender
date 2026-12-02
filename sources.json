@@ -46,7 +46,7 @@
   },
   "goerlitz": {
     "enabled": true,
-    "note": "Stadt Görlitz erlaubt die Nutzung des Veranstaltungskalenders, solange sie nicht kommerziell ist (Antwort vom 20.11.2026)",
+    "note": "Stadt Görlitz erlaubt die Nutzung des Veranstaltungskalenders, solange sie nicht kommerziell ist (Antwort vom 20.11.2026); die Europastadt GörlitzZgorzelec GmbH erlaubt die Daten aus SaTourN für den privaten Zweck (schriftlich am 30.11.2026)",
     "url": "https://www.goerlitz.de/termine/api",
     "days": 60,
     "maxPages": 150,
@@ -130,11 +130,11 @@
   },
   "dresden": {
     "enabled": false,
-    "note": "Dresden Marketing GmbH hat die Schnittstelle erlaubt (Antworten vom 23. und 24.11.2026). Braucht die Geheimnisse DRESDEN_API_KEY und DRESDEN_API_SECRET. Bleibt aus, bis ein Probeabruf Lizenz, Namensnennung und Ausweichadresse geklärt hat; beim Einschalten gehört ein Eintrag ins Menü (site/js/ueber.js). Siehe docs/SETUP.md, Abschnitt 7c.",
+    "note": "Dresden Marketing GmbH hat die Schnittstelle erlaubt (Antworten vom 23. und 24.11.2026, Nur-Lese-Schlüssel am 02.12.2026). Liest über die API v1 mit dem Geheimnis DRESDEN_API_LESEKEY; ohne ihn über die API v2 mit DRESDEN_API_KEY und DRESDEN_API_SECRET (Anmeldung dort scheitert bisher an der Gegenseite). Seiten zu 500 brechen mit HTTP 500 ab, daher limit 100. Probeabruf am 02.12.2026: 3294 Termine, kein Lizenzfeld. Bleibt aus, bis Lizenz, Namensnennung, Umgang mit Dauerausstellungen und Ausweichadresse geklärt sind; beim Einschalten gehört ein Eintrag ins Menü (site/js/ueber.js). Siehe docs/SETUP.md, Abschnitt 7c.",
     "apiUrl": "https://veranstaltungen-api.dresden.de",
     "horizonDays": 90,
-    "limit": 500,
-    "maxPages": 40,
+    "limit": 100,
+    "maxPages": 60,
     "fallbackUrl": null
   },
   "staatsoperette": {

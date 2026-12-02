@@ -14,14 +14,17 @@ const TODAY = '2026-11-24';
 const config = { enabled: true, apiUrl: 'https://veranstaltungen-api.dresden.de', horizonDays: 90, limit: 500, maxPages: 40, fallbackUrl: null };
 const TOKEN = { access_token: 'tok-erfunden-1', expires_in: 86400, token_type: 'bearer', scope: null };
 
+// Die meisten Tests laufen über die API v2 (Key, Secret, Token); die Tests zur API v1 setzen DRESDEN_API_LESEKEY selbst.
 const ENV = ['DRESDEN_API_KEY', 'DRESDEN_API_SECRET'];
+const ALLE_ENV = [...ENV, 'DRESDEN_API_LESEKEY'];
 let vorher;
 beforeEach(() => {
-  vorher = ENV.map((k) => process.env[k]);
+  vorher = ALLE_ENV.map((k) => process.env[k]);
   process.env.DRESDEN_API_KEY = 'erfundener-key';
   process.env.DRESDEN_API_SECRET = 'erfundenes-secret';
+  delete process.env.DRESDEN_API_LESEKEY;
 });
-afterEach(() => ENV.forEach((k, i) => { if (vorher[i] === undefined) delete process.env[k]; else process.env[k] = vorher[i]; }));
+afterEach(() => ALLE_ENV.forEach((k, i) => { if (vorher[i] === undefined) delete process.env[k]; else process.env[k] = vorher[i]; }));
 
 let nummer = 100;
 /** Ein erfundener Termin (EventDate mit eingebettetem Event); `over` ändert den Termin, `ev` die Veranstaltung. */
@@ -59,7 +62,7 @@ function termin(over = {}, ev = {}) {
 const seite = (data, total = data.length, offset = 0) => ({ limit: 500, offset, total_count: total, data });
 
 /** Fake-Client: merkt sich Anmeldungen (post) und Abrufe (get); die Seiten kommen der Reihe nach aus `seiten`. */
-function fakeHttp(seiten, { token = TOKEN, postFehler = null } = {}) {
+function fakeHttp(seiten, { token = TOKEN, postFehler = null, kategorien = [], kategorienFehler = null } = {}) {
   const posts = [];
   const gets = [];
   const rest = [...seiten];
@@ -73,6 +76,10 @@ function fakeHttp(seiten, { token = TOKEN, postFehler = null } = {}) {
     },
     get: async (url, opt) => {
       gets.push({ url, ...opt });
+      if (url.includes('/categories')) {
+        if (kategorienFehler) throw kategorienFehler;
+        return { status: 200, body: kategorien, url };
+      }
       return { status: 200, body: rest.shift() ?? seite([], 0), url };
     },
   };
@@ -163,6 +170,82 @@ test('dresden: abgelehnte Anmeldung nennt den Status und bittet, die Zugangsdate
   const http = fakeHttp([seite([termin()])], { postFehler: new HttpError(401, 'https://veranstaltungen-api.dresden.de/oauth/v2/token') });
   await assert.rejects(fetchEvents({ http, today: TODAY, config }), (e) => /Anmeldung abgelehnt \(HTTP 401\)/.test(e.message) && /Zugangsdaten/.test(e.message) && !/erfunden/.test(e.message));
   assert.equal(http.gets.length, 0);
+});
+
+// ---------- API v1 mit Nur-Lese-Schlüssel ----------
+
+// Termin, wie ihn die API v1 liefert: ohne open_data und enabled, Kategorien nur als Nummern (Probeabruf 02.12.2026).
+function terminV1(over = {}, ev = {}) {
+  const d = termin(over, { categories: [12], ...ev });
+  delete d.enabled;
+  delete d.event.open_data;
+  return d;
+}
+const KATEGORIEN_V1 = [{ id: 12, title: 'Bühne & Musik', short: 'buehne' }, { id: 14, title: 'Party & Tanz', short: 'party' }];
+
+test('dresden v1: mit Nur-Lese-Schlüssel kein Token, nur GET, Schlüssel nur in der Kopfzeile api-authorisation-key', async () => {
+  process.env.DRESDEN_API_LESEKEY = 'erfundener-lesekey';
+  const http = fakeHttp([seite([terminV1()])], { kategorien: KATEGORIEN_V1 });
+  const events = await fetchEvents({ http, today: TODAY, config });
+  assert.equal(events.length, 1);
+  assert.equal(http.posts.length, 0, 'keine Anmeldung');
+  const u = new URL(http.gets[0].url);
+  assert.equal(u.origin + u.pathname, 'https://veranstaltungen-api.dresden.de/api/v1/eventdates');
+  assert.equal(u.searchParams.get('include_event'), 'true');
+  assert.ok(u.searchParams.get('filter'));
+  for (const g of http.gets) {
+    assert.deepEqual(g.headers, { 'api-authorisation-key': 'erfundener-lesekey' });
+    assert.ok(!g.url.includes('erfundener-lesekey'), 'nichts Geheimes in der Adresse');
+    assert.equal(g.robots, false);
+  }
+  assert.equal(new URL(http.gets[1].url).pathname, '/api/v1/categories');
+});
+
+test('dresden v1: der Nur-Lese-Schlüssel hat Vorrang vor Key und Secret und reicht allein', async () => {
+  process.env.DRESDEN_API_LESEKEY = 'erfundener-lesekey';
+  delete process.env.DRESDEN_API_KEY;
+  delete process.env.DRESDEN_API_SECRET;
+  const http = fakeHttp([seite([terminV1()])]);
+  assert.equal((await fetchEvents({ http, today: TODAY, config })).length, 1);
+  assert.equal(http.posts.length, 0);
+});
+
+test('dresden v1: Termine ohne open_data-Feld werden übernommen, Online-Termine weiter nicht', async () => {
+  process.env.DRESDEN_API_LESEKEY = 'erfundener-lesekey';
+  const events = await holen([seite([terminV1({}, { title: 'Bleibt' }), terminV1({}, { title: 'Online', is_online_event: true })])]);
+  assert.deepEqual(events.map((e) => e.title), ['Bleibt']);
+});
+
+test('dresden v1: Kategorienummern werden über die Kategorienliste zu Titeln und bestimmen die Art', async () => {
+  process.env.DRESDEN_API_LESEKEY = 'erfundener-lesekey';
+  const party = (await fetchEvents({ http: fakeHttp([seite([terminV1({}, { title: 'Lange Nacht', categories: [14] })])], { kategorien: KATEGORIEN_V1 }), today: TODAY, config }))[0];
+  assert.equal(party.art, 'party');
+  const unbekannt = (await fetchEvents({ http: fakeHttp([seite([terminV1({}, { title: 'Lange Nacht', categories: [99] })])], { kategorien: KATEGORIEN_V1 }), today: TODAY, config }))[0];
+  assert.equal(unbekannt.art, 'sonstiges', 'unbekannte Nummer zählt nicht');
+});
+
+test('dresden v1: fehlt die Kategorienliste, geht der Lauf weiter und der Titel entscheidet', async () => {
+  process.env.DRESDEN_API_LESEKEY = 'erfundener-lesekey';
+  const http = fakeHttp([seite([terminV1({}, { title: 'Adventskonzert', categories: [14] })])], { kategorienFehler: new HttpError(500, 'https://veranstaltungen-api.dresden.de/api/v1/categories') });
+  const [e] = await fetchEvents({ http, today: TODAY, config });
+  assert.equal(e.art, 'konzert');
+});
+
+test('dresden v1: das Feld ticket_link ist der Ticket-Link; der Link zurück bleibt der Link am Termin', async () => {
+  process.env.DRESDEN_API_LESEKEY = 'erfundener-lesekey';
+  const [e] = await holen([seite([terminV1({}, { ticket_link: { href: 'https://tickets.example/abend', description: 'Tickets' } })])]);
+  assert.equal(e.ticketUrl, 'https://tickets.example/abend');
+  assert.equal(e.sources[0].url, 'https://kulturhaus-beispiel.example/programm/beispielabend');
+  const [unsicher] = await holen([seite([terminV1({}, { ticket_link: { href: 'javascript:alert(1)' } })])]);
+  assert.equal(unsicher.ticketUrl, null);
+});
+
+test('dresden: ein Tippfehler im Jahr (0202 statt 2027) macht den Beginn unlesbar, der Termin entfällt statt ewig zu laufen', async () => {
+  const events = await holen([seite([
+    termin({}, { title: 'Bleibt' }),
+    termin({ start_date: '0202-02-06T17:00:00+00:53', end_date: '2027-02-06T18:15:00+01:00' }, { title: 'Jahr kaputt' }),
+  ])]);
+  assert.deepEqual(events.map((e) => e.title), ['Bleibt']);
 });
 
 // ---------- Abbildung auf das Terminformat ----------
@@ -384,7 +467,7 @@ test('dresden: in sources.json eingetragen, bis zum Probeabruf ausgeschaltet, oh
   const eintrag = JSON.parse(lies('../sources.json')).dresden;
   assert.equal(eintrag.enabled, false);
   assert.equal(eintrag.apiUrl, 'https://veranstaltungen-api.dresden.de');
-  assert.equal(eintrag.limit, 500);
+  assert.equal(eintrag.limit, 100, 'Seiten zu 500 Terminen brechen bei der API v1 mit HTTP 500 ab (Probeabruf 02.12.2026)');
   assert.ok(eintrag.horizonDays > 0 && eintrag.maxPages > 0);
   assert.ok(Object.keys(eintrag).every((k) => !/key|secret|token/i.test(k)), 'keine Felder für Zugangsdaten');
 });
@@ -395,6 +478,7 @@ test('dresden: Zugangsdaten kommen lokal aus .env (von Git ausgenommen) und im t
   const workflow = lies('../.github/workflows/daily.yml');
   assert.match(workflow, /DRESDEN_API_KEY: \$\{\{ secrets\.DRESDEN_API_KEY \}\}/);
   assert.match(workflow, /DRESDEN_API_SECRET: \$\{\{ secrets\.DRESDEN_API_SECRET \}\}/);
+  assert.match(workflow, /DRESDEN_API_LESEKEY: \$\{\{ secrets\.DRESDEN_API_LESEKEY \}\}/);
 });
 
 test('alle Abrufe laufen mit robots: false, denn der Betreiber hat die Schnittstelle ausdrücklich erlaubt', async () => {

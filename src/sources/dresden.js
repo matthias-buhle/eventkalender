@@ -15,13 +15,27 @@ const ERLAUBT = { robots: false };
 const text = (wert) => (typeof wert === 'string' ? wert.trim() : '');
 
 /**
- * Anmeldung: Key und Secret kommen nur aus der Umgebung und gehen nur als JSON-Inhalt an die Token-Adresse.
+ * Zugang zur Schnittstelle. Vorrang hat der Nur-Lese-Schlüssel für die API v1 (seit 02.12.2026, Kopfzeile
+ * `api-authorisation-key`). Ohne ihn bleibt der Weg über die API v2 mit Key, Secret und Token.
+ * Die Werte kommen nur aus der Umgebung und stehen nur im Kopf der Anfrage, nie in einer Adresse oder Meldung.
+ */
+async function zugang(http, config) {
+  const leseKey = process.env.DRESDEN_API_LESEKEY;
+  if (leseKey) {
+    return { version: 1, pfad: '/api/v1/eventdates', headers: { 'api-authorisation-key': leseKey } };
+  }
+  const token = await holeToken(http, config);
+  return { version: 2, pfad: '/api/v2/secure/eventdates', headers: { Authorization: `Bearer ${token}` } };
+}
+
+/**
+ * Anmeldung für die API v2: Key und Secret gehen nur als JSON-Inhalt an die Token-Adresse.
  * Der Token gilt 24 Stunden; er wird je Lauf einmal geholt und nie in eine Adresse oder Meldung geschrieben.
  */
 async function holeToken(http, config) {
   const apiKey = process.env.DRESDEN_API_KEY;
   const apiSecret = process.env.DRESDEN_API_SECRET;
-  if (!apiKey || !apiSecret) throw new Error('keine Zugangsdaten (DRESDEN_API_KEY und DRESDEN_API_SECRET)');
+  if (!apiKey || !apiSecret) throw new Error('keine Zugangsdaten (DRESDEN_API_LESEKEY, oder DRESDEN_API_KEY und DRESDEN_API_SECRET)');
   let antwort;
   try {
     antwort = await http.post(`${config.apiUrl}/oauth/v2/token`, { json: { apiKey, apiSecret }, as: 'json', ...ERLAUBT });
@@ -35,7 +49,7 @@ async function holeToken(http, config) {
 }
 
 /** Alle Termine im Zeitfenster, Seite für Seite. Passt die Liste nicht in maxPages Seiten, ist das ein Fehler. */
-async function holeTermine(http, config, token, today) {
+async function holeTermine(http, config, z, today) {
   const limit = config.limit ?? 500;
   const filter = JSON.stringify({
     end_date_from: berlinIso(today, null),
@@ -44,9 +58,9 @@ async function holeTermine(http, config, token, today) {
   const termine = [];
   let gesamt = null;
   for (let nr = 0; nr < (config.maxPages ?? 40); nr++) {
-    const url = new URL('/api/v2/secure/eventdates', config.apiUrl);
+    const url = new URL(z.pfad, config.apiUrl);
     url.search = new URLSearchParams({ offset: String(termine.length), limit: String(limit), include_event: 'true', filter }).toString();
-    const { body } = await http.get(url.href, { as: 'json', headers: { Authorization: `Bearer ${token}` }, ...ERLAUBT });
+    const { body } = await http.get(url.href, { as: 'json', headers: z.headers, ...ERLAUBT });
     if (!Array.isArray(body?.data)) throw new Error('Dresden-API: Antwort enthält keine Terminliste');
     termine.push(...body.data);
     // Ohne total_count gilt eine Seite, die kürzer als limit ist, als die letzte.
@@ -61,27 +75,53 @@ const webAdresse = (wert) => (/^https?:\/\/\S+$/i.test(text(wert)) ? text(wert) 
 const zahl = (wert) => (wert === null || wert === undefined || wert === '' || !Number.isFinite(Number(wert)) ? null : Number(wert));
 const liste = (wert) => (Array.isArray(wert) ? wert : []);
 
-/** Zeitpunkt der Schnittstelle (ISO mit beliebigem Offset) als Berliner ISO-Zeit; unlesbar → null. */
+/**
+ * Zeitpunkt der Schnittstelle (ISO mit beliebigem Offset) als Berliner ISO-Zeit; unlesbar → null.
+ * Tippfehler im Jahr (im Probeabruf etwa „0202-02-06“ statt 2027) gelten als unlesbar: Jahre vor 2000 kommen im
+ * Kalender nicht vor und würden sonst als jahrhundertelang laufender Termin durchs Zeitfenster rutschen.
+ */
 function berliner(wert) {
-  const ms = Date.parse(text(wert));
+  const roh = text(wert);
+  if (!/^2\d{3}-/.test(roh)) return null;
+  const ms = Date.parse(roh);
   return Number.isNaN(ms) ? null : berlinIsoAt(ms);
 }
 
-/** Titel der Stichwörter und Kategorien als ein Text; Einträge ohne Titel (z. B. bloße Nummern) zählen nicht. */
-function kategorieText(e) {
+/**
+ * Titel der Stichwörter und Kategorien als ein Text. Die API v1 liefert Kategorien nur als Nummern; die Titel dazu
+ * kommen aus `kategorien` (Nummer → Titel). Nummern ohne bekannten Titel zählen nicht.
+ */
+function kategorieText(e, kategorien = new Map()) {
   return [...liste(e.categories), ...liste(e.tags)]
-    .map((k) => text(typeof k === 'string' ? k : k?.title))
+    .map((k) => text(typeof k === 'string' ? k : typeof k === 'number' ? kategorien.get(k) : k?.title))
     .filter(Boolean)
     .join(' ');
 }
 
+/**
+ * Kategorienliste der API v1 (wenige Einträge wie „Bühne & Musik“, „Party & Tanz“). Fehlt sie, geht der Lauf weiter:
+ * dann entscheidet bei der Art der Titel, wie bei Terminen ohne Kategorie.
+ */
+async function holeKategorien(http, config, z) {
+  try {
+    const { body } = await http.get(new URL('/api/v1/categories', config.apiUrl).href, { as: 'json', headers: z.headers, ...ERLAUBT });
+    const eintraege = Array.isArray(body) ? body : liste(body?.data);
+    return new Map(eintraege.filter((k) => Number.isInteger(k?.id) && text(k?.title)).map((k) => [k.id, text(k.title)]));
+  } catch {
+    return new Map();
+  }
+}
+
 const TICKET = /ticket|karten|vorverkauf|buchen|booking/i;
 
-/** Sichere Links am Termin: der erste Ticket-Link und der erste andere Link. */
+/**
+ * Sichere Links am Termin: der Ticket-Link (in der API v1 ein eigenes Feld ticket_link, sonst der erste Link mit
+ * Ticket-Wort im Titel) und der erste andere Link.
+ */
 function linksVon(e) {
   const links = liste(e.event_links).map((l) => ({ href: webAdresse(l?.href), titel: text(l?.title) })).filter((l) => l.href);
   return {
-    ticket: links.find((l) => TICKET.test(l.titel))?.href ?? null,
+    ticket: webAdresse(e.ticket_link?.href) ?? links.find((l) => TICKET.test(l.titel))?.href ?? null,
     seite: links.find((l) => !TICKET.test(l.titel))?.href ?? null,
   };
 }
@@ -100,10 +140,12 @@ function ortsname(ort) {
  * Vom Veranstalter wird nur die Webseite übernommen: Ansprechperson, Mail und Telefon stehen im Datensatz für die
  * Verwaltung des Kalenders und sind nicht zum Weitergeben gedacht.
  */
-function zuEvent(d, config) {
+function zuEvent(d, config, z, kategorien) {
   const e = d?.event;
   if (!e || typeof e !== 'object' || d.enabled === false) return null;
-  if (e.open_data !== true || e.is_online_event === true) return null;
+  // Die API v2 kennzeichnet freigegebene Daten mit open_data; die API v1 hat das Feld nicht, dort gilt die Freigabe
+  // des Nur-Lese-Schlüssels (Mail vom 02.12.2026).
+  if ((z.version === 2 && e.open_data !== true) || e.is_online_event === true) return null;
   const titel = cleanText(e.title);
   const verlegt = d.is_rescheduled === true;
   const neu = verlegt ? berliner(d.rescheduled_start_date) : null;
@@ -123,8 +165,8 @@ function zuEvent(d, config) {
   const lat = zahl(e.location?.lat);
   const lon = zahl(e.location?.lng);
   const verortet = lat !== null && lon !== null && (lat !== 0 || lon !== 0);
-  const kategorien = kategorieText(e);
-  const art = normalizeArt(kategorien, titel);
+  const katText = kategorieText(e, kategorien);
+  const art = normalizeArt(katText, titel);
   const beschreibung = cleanText(e.description);
 
   return makeEvent({
@@ -133,7 +175,7 @@ function zuEvent(d, config) {
     sourceUrl: quelle,
     title: titel,
     art,
-    genre: detectSorte(art, kategorien), // Hinweis für die Einsortierung, nur aus Stichwörtern und Kategorie
+    genre: detectSorte(art, katText), // Hinweis für die Einsortierung, nur aus Stichwörtern und Kategorie
     start,
     end: ende,
     hasTime,
@@ -149,15 +191,16 @@ function zuEvent(d, config) {
 
 /**
  * Veranstaltungskalender der Dresden Marketing GmbH (veranstaltungen-api.dresden.de, Zugang erteilt am 24.11.2026).
- * Der Adapter liest nur: ein POST für den Token, danach nur GET. Dieselben Zugangsdaten dürften auch schreiben;
- * hier gibt es dafür bewusst keinen Code.
+ * Mit dem Nur-Lese-Schlüssel (API v1) gibt es nur GET-Abrufe. Über die API v2 kommt ein POST für den Token dazu;
+ * dieselben Zugangsdaten dürften dort auch schreiben, hier gibt es dafür bewusst keinen Code.
  */
 export async function fetchEvents({ http, today, config }) {
-  const token = await holeToken(http, config);
-  const termine = await holeTermine(http, config, token, today);
+  const z = await zugang(http, config);
+  const termine = await holeTermine(http, config, z, today);
+  const kategorien = z.version === 1 ? await holeKategorien(http, config, z) : new Map();
   const letzterTag = plusTage(today, config.horizonDays ?? 90);
   const events = termine
-    .map((d) => zuEvent(d, config))
+    .map((d) => zuEvent(d, config, z, kategorien))
     .filter((e) => e && imFenster(e.start, e.end, today, letzterTag));
 
   // Wie bei der SaTourN-API: im Zeitfenster gibt es im Normalbetrieb immer Termine. Bleibt keiner übrig, soll das
