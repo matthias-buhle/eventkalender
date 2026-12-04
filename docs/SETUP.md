@@ -178,10 +178,16 @@ Auffällig: viele Ausstellungen mit einem Termin je Öffnungstag (bis zu 120 je 
 130 Einträge laufen schon seit Monaten oder Jahren (bis 2029), 179 doppelte Termine, ein Jahr als „0202“.
 Die Kategorien sind grob (10 Stück wie „Bühne & Musik“); gut die Hälfte bleibt bei der Art „sonstiges“.
 
-**Noch ausgeschaltet.** In `sources.json` steht die Quelle `dresden` auf `"enabled": false`. Vor dem Einschalten:
-Dresden Marketing nach Lizenz und gewünschter Namensnennung fragen, über Dauerausstellungen und jahrelang laufende
-Einträge entscheiden und eine Ausweichadresse (`fallbackUrl`) wählen. Beim Einschalten gehört ein Eintrag in `QUELLEN`
-und `GRUPPEN` in `site/js/ueber.js` dazu, sonst schlägt `npm test` fehl. Beschreibung der Schnittstelle:
+**Eingeschaltet am 04.12.2026.** Dresden Marketing hat geantwortet: Alle benötigten Daten dürfen genutzt werden,
+Quellenangabe „Dresden Elbland“ (so heißt die Quelle an jedem Termin und im Menü „Über“), die `robots.txt` gilt nur für
+Suchmaschinen und Webcrawler. Entschieden: Einträge über mehr als 31 Tage (`maxTage`) und alles mit „Dauerausstellung“
+im Titel bleiben weg; Ausstellungen mit einem Eintrag je Öffnungstag bleiben und werden über die Serien zu einer Karte.
+Keine Ausweichadresse (`fallbackUrl` bleibt `null`): ein Termin ohne jeden Link entfällt. Probeabruf am 04.12.2026:
+3335 Termine, nach dem neuen Filter rund 3000; 280 davon führt der Lauf mit Terminen anderer Quellen zusammen (vor allem
+Staatsoperette, Blue Note, mvp.de), gut 70 bleiben mit abweichendem Titel doppelt (etwa
+„Marie Chouinard, Sacre & Magnificat“ neben „Sacre & Magnificat“ von HELLERAU).
+**Angekündigt:** Dresden Marketing passt die Nutzungsbedingungen für die Veranstalter an; bis die zugestimmt haben,
+liefert die Schnittstelle eine Zeit lang deutlich weniger Termine. Das ist dann kein Fehler. Beschreibung der Schnittstelle:
 <https://veranstaltungen-api.dresden.de/api/doc/v1> (v2: <https://veranstaltungen-api.dresden.de/api/doc/v2>).
 
 ## 8. Ersten Lauf starten

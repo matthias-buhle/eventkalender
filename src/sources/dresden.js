@@ -5,7 +5,20 @@ import { HttpError } from '../http.js';
 
 export const name = 'dresden';
 
-const QUELLE = 'Veranstaltungskalender Dresden';
+// Namensnennung laut Dresden Marketing (Mail vom 04.12.2026): „Dresden Elbland“ als Quelle der gesamten Daten.
+const QUELLE = 'Dresden Elbland';
+
+/**
+ * Dauerangebote sind keine Termine: Einträge über mehr als maxTage (Standard 31) Tage, etwa „Festung Xperience“
+ * 2020–2029 oder ein ganzes Festivaljahr als ein Eintrag, und alles mit „Dauerausstellung“ im Titel.
+ * Ausstellungen mit einem Eintrag je Öffnungstag bleiben; die fasst die Serienbildung zu einer Karte zusammen.
+ */
+const DAUERAUSSTELLUNG = /dauerausstellung/i;
+const TAG_MS = 86_400_000;
+function istDauerangebot(e, maxTage) {
+  if (DAUERAUSSTELLUNG.test(e.title)) return true;
+  return Boolean(e.end) && (Date.parse(e.end) - Date.parse(e.start)) / TAG_MS > maxTage;
+}
 
 /**
  * Die robots.txt des Hosts sperrt pauschal alles (gegen Suchmaschinen). Dresden Marketing GmbH hat den Abruf über die
@@ -201,7 +214,7 @@ export async function fetchEvents({ http, today, config }) {
   const letzterTag = plusTage(today, config.horizonDays ?? 90);
   const events = termine
     .map((d) => zuEvent(d, config, z, kategorien))
-    .filter((e) => e && imFenster(e.start, e.end, today, letzterTag));
+    .filter((e) => e && imFenster(e.start, e.end, today, letzterTag) && !istDauerangebot(e, config.maxTage ?? 31));
 
   // Wie bei der SaTourN-API: im Zeitfenster gibt es im Normalbetrieb immer Termine. Bleibt keiner übrig, soll das
   // als Fehler auffallen (und die Übernahme der letzten guten Termine greifen), statt als leere Quelle durchzugehen.

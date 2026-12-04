@@ -128,14 +128,21 @@
       "veřejné bruslení"
     ]
   },
+  "striezelmarkt": {
+    "enabled": true,
+    "note": "Dresdner Striezelmarkt (Landeshauptstadt Dresden, Amt für Kommunikation): Erlaubnis per E-Mail vom 03.12.2026 (Presseanfrage 58398). Übernommen werden nur Name des Marktes, Zeitraum, Ort und Link zur Seite; keine Beschreibungen, keine Bilder. Ein Abruf je Lauf (einmal täglich). Die Seite „Weitere Weihnachtsmärkte“ auf dresden.de ist nicht erlaubt (Presseamt nicht zuständig, Dresden Information verweist ans Presseamt) und wird nicht gelesen.",
+    "url": "https://striezelmarkt.dresden.de/de/",
+    "horizonDays": 120
+  },
   "dresden": {
-    "enabled": false,
-    "note": "Dresden Marketing GmbH hat die Schnittstelle erlaubt (Antworten vom 23. und 24.11.2026, Nur-Lese-Schlüssel am 02.12.2026). Liest über die API v1 mit dem Geheimnis DRESDEN_API_LESEKEY; ohne ihn über die API v2 mit DRESDEN_API_KEY und DRESDEN_API_SECRET (Anmeldung dort scheitert bisher an der Gegenseite). Seiten zu 500 brechen mit HTTP 500 ab, daher limit 100. Probeabruf am 02.12.2026: 3294 Termine, kein Lizenzfeld. Bleibt aus, bis Lizenz, Namensnennung, Umgang mit Dauerausstellungen und Ausweichadresse geklärt sind; beim Einschalten gehört ein Eintrag ins Menü (site/js/ueber.js). Siehe docs/SETUP.md, Abschnitt 7c.",
+    "enabled": true,
+    "note": "Dresden Marketing GmbH hat die Schnittstelle erlaubt (Antworten vom 23. und 24.11.2026, Nur-Lese-Schlüssel am 02.12.2026). Am 04.12.2026: alle benötigten Daten dürfen genutzt werden, Quellenangabe „Dresden Elbland“, die robots.txt gilt nur für Suchmaschinen und Webcrawler. Angekündigt: neue Nutzungsbedingungen für die Veranstalter, danach liefert die Schnittstelle eine Zeit lang deutlich weniger Termine (Dresden Marketing meldet sich vorher). Liest über die API v1 mit dem Geheimnis DRESDEN_API_LESEKEY; ohne ihn über die API v2 mit DRESDEN_API_KEY und DRESDEN_API_SECRET (Anmeldung dort scheitert bisher an der Gegenseite). Seiten zu 500 brechen mit HTTP 500 ab, daher limit 100. Einträge über mehr als maxTage Tage und Dauerausstellungen bleiben weg. Probeabruf am 04.12.2026: 3335 Termine, nach diesem Filter rund 3000. Siehe docs/SETUP.md, Abschnitt 7c.",
     "apiUrl": "https://veranstaltungen-api.dresden.de",
     "horizonDays": 90,
     "limit": 100,
     "maxPages": 60,
-    "fallbackUrl": null
+    "fallbackUrl": null,
+    "maxTage": 31
   },
   "staatsoperette": {
     "enabled": true,
@@ -173,9 +180,11 @@
   },
   "hellerau": {
     "enabled": true,
-    "note": "HELLERAU – Europäisches Zentrum der Künste: Rückmeldung per E-Mail vom 27.11.2026, nichts dagegen. Übernommen werden nur Titel, Datum, Uhrzeit, Spielstätte und Link zur Veranstaltung; keine Beschreibungen (nicht ausdrücklich erlaubt), keine Bilder. Ein Abruf je Lauf.",
+    "note": "HELLERAU – Europäisches Zentrum der Künste: Rückmeldung per E-Mail vom 27.11.2026, nichts dagegen; am 04.12.2026 auch die Kurzbeschreibung erlaubt. Übernommen werden Titel, Datum, Uhrzeit, Spielstätte, Link zur Veranstaltung und der erste Absatz der Stückseite (höchstens 300 Zeichen); keine Bilder. Ein Abruf für den Spielplan, dazu je Stück eine Seite mit mindestens 3 s Abstand.",
     "url": "https://hellerau.org/programm/spielplan",
-    "horizonDays": 120
+    "horizonDays": 120,
+    "maxDetailPages": 50,
+    "minDelayMs": 3000
   },
   "niesky": {
     "enabled": true,

@@ -9,9 +9,17 @@ const fx = (datei) => readFileSync(new URL(`./fixtures/${datei}`, import.meta.ur
 const URL_PLAN = 'https://hellerau.org/programm/spielplan';
 const config = { enabled: true, url: URL_PLAN, horizonDays: 120 };
 
-async function holen({ today = '2026-11-27', cfg = {}, body = fx('hellerau-spielplan.html') } = {}) {
+const URL_SACRE = 'https://hellerau.org/2026-27/sacre-magnificat';
+
+/** Spielplan und eine Stückseite (Sacre); alle anderen Stückseiten gibt es nicht (404). */
+async function holen({ today = '2026-11-27', cfg = {}, body = fx('hellerau-spielplan.html'), stueck = fx('hellerau-stueck.html') } = {}) {
   const abrufe = [];
-  const http = { get: async (url) => { abrufe.push(url); return { status: 200, body, url }; } };
+  const seiten = { [URL_PLAN]: body, [URL_SACRE]: stueck };
+  const http = { get: async (url) => {
+    abrufe.push(url);
+    if (!seiten[url]) throw new Error(`HTTP 404 für ${url}`);
+    return { status: 200, body: seiten[url], url };
+  } };
   const events = await fetchEvents({ http, today, config: { ...config, ...cfg } });
   return { events, abrufe };
 }
@@ -21,9 +29,21 @@ test('Quellenname ist hellerau', () => {
   assert.equal(name, 'hellerau');
 });
 
-test('hellerau: ein Abruf; Titel, Beginn zur Berliner Zeit, Spielstätte und Link', async () => {
+test('hellerau: Spielplan zuerst, dann je Stück höchstens eine Seite', async () => {
   const { events, abrufe } = await holen();
-  assert.deepEqual(abrufe, [URL_PLAN]);
+  assert.equal(abrufe[0], URL_PLAN);
+  const stuecke = new Set(events.map((e) => e.sources[0].url));
+  assert.equal(abrufe.length, 1 + stuecke.size);
+  assert.equal(new Set(abrufe).size, abrufe.length);
+});
+
+test('hellerau: höchstens maxDetailPages Stückseiten', async () => {
+  const { abrufe } = await holen({ cfg: { maxDetailPages: 1 } });
+  assert.equal(abrufe.length, 2);
+});
+
+test('hellerau: Titel, Beginn zur Berliner Zeit, Spielstätte und Link', async () => {
+  const { events } = await holen();
   const e = mitTitel(events, 'Sacre');
   assert.equal(e.title, 'Sacre & Magnificat');
   assert.equal(e.start, '2026-12-03T20:00:00+01:00');
@@ -34,11 +54,26 @@ test('hellerau: ein Abruf; Titel, Beginn zur Berliner Zeit, Spielstätte und Lin
   assert.equal(e.contact.url, e.sources[0].url);
 });
 
-test('hellerau: nur das Zugesagte, keine Beschreibung, keine Mitwirkenden, kein Preis, kein Bild, kein Ticketlink', async () => {
+test('hellerau: Kurzbeschreibung aus dem ersten Absatz der Stückseite, für alle Abende des Stücks', async () => {
+  const { events } = await holen();
+  const sacre = events.filter((e) => e.title.startsWith('Sacre'));
+  assert.equal(sacre.length, 2);
+  for (const e of sacre) assert.equal(e.description, 'Ein kurzer Absatz zum Stück, der als Beschreibung übernommen wird.');
+  // Stückseite nicht abrufbar: Termin bleibt, ohne Beschreibung.
+  assert.equal(mitTitel(events, 'Nano').description, null);
+});
+
+test('hellerau: Beschreibung höchstens 300 Zeichen', async () => {
+  const lang = fx('hellerau-stueck.html').replace('Ein kurzer Absatz', 'Lang '.repeat(100));
+  const { events } = await holen({ stueck: lang });
+  assert.ok(mitTitel(events, 'Sacre').description.length <= 300);
+});
+
+test('hellerau: nur das Zugesagte, keine Mitwirkenden, kein Preis, kein Bild, kein Ticketlink', async () => {
   const { events } = await holen();
   assert.ok(events.length > 0);
   for (const e of events) {
-    assert.equal(e.description, null, e.title);
+    assert.ok(!/BIOGRAFIE|zweiter Absatz/.test(e.description ?? ''), e.title);
     assert.equal(e.ticketUrl, null, e.title);
     assert.ok(!JSON.stringify(e).match(/UNTERTITEL|MITWIRKENDE|bild\.jpg|karten\.example|€/), e.title);
   }

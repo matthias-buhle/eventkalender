@@ -21,6 +21,12 @@ export const QUELLEN = [
     ],
   },
   {
+    schluessel: 'dresden',
+    name: 'Dresden Elbland',
+    hinweis: 'Veranstaltungskalender der Dresden Marketing GmbH für Dresden und das Elbland, über die Schnittstelle; die Einträge veröffentlichen die Veranstalter selbst.',
+    links: [{ text: 'visit-dresden-elbland.de', url: 'https://www.visit-dresden-elbland.de/' }],
+  },
+  {
     schluessel: 'aust',
     name: 'Alter Schlachthof und Junge Garde (Dresden)',
     hinweis: 'Programm der Bernd Aust KulturManagement GmbH.',
@@ -134,7 +140,7 @@ export const QUELLEN = [
   {
     schluessel: 'hellerau',
     name: 'HELLERAU (Dresden)',
-    hinweis: 'Spielplan des Europäischen Zentrums der Künste; nur Titel, Zeit, Spielstätte und Link.',
+    hinweis: 'Spielplan des Europäischen Zentrums der Künste mit kurzer Beschreibung, ohne Bilder.',
     links: [{ text: 'hellerau.org', url: 'https://hellerau.org/programm/spielplan' }],
   },
   {
@@ -160,6 +166,12 @@ export const QUELLEN = [
     name: 'Sächsische Landeszentrale für politische Bildung',
     hinweis: 'Vorträge, Lesungen, Filme und Ausstellungen in ganz Sachsen.',
     links: [{ text: 'slpb.de', url: 'https://www.slpb.de/veranstaltungen' }],
+  },
+  {
+    schluessel: 'striezelmarkt',
+    name: 'Dresdner Striezelmarkt',
+    hinweis: 'Zeitraum und Öffnungszeiten des Marktes auf dem Altmarkt (Landeshauptstadt Dresden); nur Name, Zeit, Ort und Link.',
+    links: [{ text: 'striezelmarkt.dresden.de', url: 'https://striezelmarkt.dresden.de/de/' }],
   },
   {
     schluessel: 'flohmarkt',
@@ -210,11 +222,11 @@ export const QUELLEN = [
  * der Test test/ueber.test.js stellt das sicher.
  */
 export const GRUPPEN = [
-  { titel: 'Städte und Tourismus', schluessel: ['satourn', 'bischofswerda', 'kamenz', 'stolpen', 'goerlitz', 'augusto', 'niesky', 'schmalspurbahn'] },
+  { titel: 'Städte und Tourismus', schluessel: ['satourn', 'dresden', 'bischofswerda', 'kamenz', 'stolpen', 'goerlitz', 'augusto', 'niesky', 'schmalspurbahn'] },
   { titel: 'Clubs, Hallen und Vereine', schluessel: ['aust', 'neustadthalle', 'l2club', 'steinhaus', 'gefluegel', 'bluenote', 'krone', 'kufa'] },
   { titel: 'Theater, Museen und Bildung (Dresden und Sachsen)', schluessel: ['staatsoperette', 'projekttheater', 'herkuleskeule', 'hoftheater', 'hellerau', 'museendresden', 'slpb'] },
   { titel: 'Kirchen', schluessel: ['evlks'] },
-  { titel: 'Märkte und Veranstaltungsportale', schluessel: ['flohmarkt', 'mvp'] },
+  { titel: 'Märkte und Veranstaltungsportale', schluessel: ['striezelmarkt', 'flohmarkt', 'mvp'] },
   { titel: 'Ticketverkauf', schluessel: ['ticketmaster'] },
   { titel: 'Tschechien', schluessel: ['idecin', 'goout', 'varnsdorf'] },
   { titel: 'Polen', schluessel: ['zgorzelec'] },

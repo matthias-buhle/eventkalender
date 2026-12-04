@@ -260,7 +260,7 @@ test('dresden: Termin hat Titel, Berliner Zeiten, Ort mit Koordinaten und den Li
   assert.equal(e.lat, 51.0504);
   assert.equal(e.lon, 13.7373);
   assert.equal(e.country, 'DE');
-  assert.deepEqual(e.sources, [{ name: 'Veranstaltungskalender Dresden', url: 'https://kulturhaus-beispiel.example/programm/beispielabend' }]);
+  assert.deepEqual(e.sources, [{ name: 'Dresden Elbland', url: 'https://kulturhaus-beispiel.example/programm/beispielabend' }]);
   assert.equal(e.ticketUrl, null);
   assert.equal(e.ticketStatus, null);
   assert.equal(e.description, null);
@@ -333,6 +333,19 @@ test('dresden: Termine außerhalb des Zeitfensters bleiben weg, laufende zählen
     termin({ start_date: '2027-03-10T10:00:00+01:00', end_date: '2027-03-10T18:00:00+01:00' }, { title: 'Zu spät' }),
   ])]);
   assert.deepEqual(events.map((e) => e.title), ['Läuft noch']);
+});
+
+test('dresden: Dauerangebote über mehr als 31 Tage und Dauerausstellungen bleiben weg, eine Woche bleibt', async () => {
+  const events = await holen([seite([
+    termin({ start_date: '2020-10-16T10:00:00+02:00', end_date: '2029-12-31T18:00:00+01:00' }, { title: 'Jahrelang' }),
+    termin({ start_date: '2026-11-01T10:00:00+01:00', end_date: '2026-12-03T18:00:00+01:00' }, { title: 'Gut ein Monat' }),
+    termin({ start_date: '2026-11-25T10:00:00+01:00', end_date: '2026-12-02T18:00:00+01:00' }, { title: 'Eine Woche' }),
+    termin({ start_date: '2026-11-25T10:00:00+01:00', end_date: '2026-11-25T18:00:00+01:00' }, { title: 'Dauerausstellungen' }),
+    termin({ start_date: '2026-11-25T10:00:00+01:00', end_date: '2026-11-25T18:00:00+01:00' }, { title: 'Abenteuer Mensch - Dauerausstellung' }),
+  ])]);
+  assert.deepEqual(events.map((e) => e.title), ['Eine Woche']);
+  const mehr = await holen([seite([termin({ start_date: '2026-11-01T10:00:00+01:00', end_date: '2026-12-03T18:00:00+01:00' }, { title: 'Gut ein Monat' })])], { maxTage: 60 });
+  assert.deepEqual(mehr.map((e) => e.title), ['Gut ein Monat']);
 });
 
 test('dresden: eine Antwort ohne einen verwertbaren Termin ist ein Fehler', async () => {
@@ -442,7 +455,7 @@ test('dresden: derselbe Termin aus Sachsen Tourismus wird über Titel, Tag und O
   });
   const zusammen = dedupe([satourn, dresden]);
   assert.equal(zusammen.length, 1);
-  assert.deepEqual(zusammen[0].sources.map((s) => s.name), ['Tourismus Sachsen (Open Data)', 'Veranstaltungskalender Dresden']);
+  assert.deepEqual(zusammen[0].sources.map((s) => s.name), ['Tourismus Sachsen (Open Data)', 'Dresden Elbland']);
 });
 
 test('dresden: fehlt total_count, liest er weiter, bis eine Seite kürzer als limit ist', async () => {
@@ -463,9 +476,10 @@ test('dresden: steht in der Adapterliste hinter satourn (bei Dubletten bleibt di
   assert.ok(namen.indexOf('dresden') > namen.indexOf('satourn'));
 });
 
-test('dresden: in sources.json eingetragen, bis zum Probeabruf ausgeschaltet, ohne Zugangsdaten in der Datei', () => {
+test('dresden: in sources.json eingeschaltet (Erlaubnis und Namensnennung vom 04.12.2026), ohne Zugangsdaten in der Datei', () => {
   const eintrag = JSON.parse(lies('../sources.json')).dresden;
-  assert.equal(eintrag.enabled, false);
+  assert.equal(eintrag.enabled, true);
+  assert.equal(eintrag.maxTage, 31);
   assert.equal(eintrag.apiUrl, 'https://veranstaltungen-api.dresden.de');
   assert.equal(eintrag.limit, 100, 'Seiten zu 500 Terminen brechen bei der API v1 mit HTTP 500 ab (Probeabruf 02.12.2026)');
   assert.ok(eintrag.horizonDays > 0 && eintrag.maxPages > 0);
