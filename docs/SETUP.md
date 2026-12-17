@@ -56,10 +56,11 @@ node -e "console.log(require('crypto').randomBytes(9).toString('base64url'))"
 Das Ergebnis (zwölf Zeichen) ist dein Code. Dann, mit deinem Code statt `<Code>`:
 
 ```bash
-gh variable set SITE_CODE --body "<Code>"
+gh secret set SITE_CODE --body "<Code>"
 ```
 
-**Erwartet:** „✓ Created variable SITE_CODE“.
+**Erwartet:** „✓ Set Actions secret SITE_CODE for …“.
+Der Code ist ein **Secret**, keine Variable: Nur so schwärzt GitHub ihn in den Actions-Protokollen, die bei diesem öffentlichen Repo jeder lesen kann (umgestellt am 17.12.2026).
 Wichtig: Der Code ist nur eine Verschleierung der Adresse, **kein Schutz**. Wer die Adresse kennt, sieht den Kalender.
 In dieser Phase stehen dort nur öffentliche Angaben aus den Quellen.
 
@@ -69,10 +70,10 @@ Die Seite wird dann zusätzlich unter einem zweiten Code veröffentlicht, mit de
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(9).toString('base64url'))"
-gh variable set SITE_CODE_ADMIN --body "<zweiter Code>"
+gh secret set SITE_CODE_ADMIN --body "<zweiter Code>"
 ```
 
-Wirksam wird er mit dem nächsten Lauf von `daily.yml` oder `programm.yml`. **Sperren:** `gh variable delete SITE_CODE_ADMIN`, danach einen Lauf anstoßen (`gh workflow run daily.yml`); der Ordner fehlt dann auf der Seite.
+Wirksam wird er mit dem nächsten Lauf von `daily.yml` oder `programm.yml`. **Sperren:** `gh secret delete SITE_CODE_ADMIN`, danach einen Lauf anstoßen (`gh workflow run daily.yml`); der Ordner fehlt dann auf der Seite.
 Der Code muss mindestens 8 Zeichen aus `A-Z a-z 0-9 _ -` haben und sich von `SITE_CODE` unterscheiden, sonst wird er übersprungen.
 
 ### Optional: befristeter Zugang für Datenanbieter
@@ -80,11 +81,11 @@ Der Code muss mindestens 8 Zeichen aus `A-Z a-z 0-9 _ -` haben und sich von `SIT
 Ein dritter Zugang mit eigenem Code für Anbieter, die sich den Kalender ansehen möchten. Er gilt nur, solange das heutige Datum (Berliner Zeit) **vor** dem Enddatum liegt; der erste Lauf an oder nach dem Enddatum veröffentlicht ihn nicht mehr. Ohne gültiges Enddatum wird er nie veröffentlicht.
 
 ```bash
-gh variable set SITE_CODE_PARTNER --body "<dritter Code>"
+gh secret set SITE_CODE_PARTNER --body "<dritter Code>"
 gh variable set SITE_CODE_PARTNER_ENDE --body "2026-12-15"
 ```
 
-Eingerichtet am 25.11.2026 mit Ende 2026-12-15, wirksam ab dem nächsten Lauf von `daily.yml` oder `programm.yml` nach dem Veröffentlichen der Workflow-Änderung. **Vorzeitig sperren:** `gh variable delete SITE_CODE_PARTNER`, danach `gh workflow run daily.yml`. Der Code gilt wie die anderen: nur eine Verschleierung der Adresse, kein Passwort.
+Eingerichtet am 25.11.2026 mit Ende 2026-12-15, wirksam ab dem nächsten Lauf von `daily.yml` oder `programm.yml` nach dem Veröffentlichen der Workflow-Änderung. **Vorzeitig sperren:** `gh secret delete SITE_CODE_PARTNER`, danach `gh workflow run daily.yml`. Der Code gilt wie die anderen: nur eine Verschleierung der Adresse, kein Passwort.
 
 ## 6. Ticketmaster-Schlüssel (du)
 

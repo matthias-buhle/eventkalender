@@ -9,6 +9,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write # zum Löschen des Seiten-Pakets nach dem Veröffentlichen
 
 concurrency:
   group: pages
@@ -17,10 +18,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Die Zugangscodes sind Secrets, damit GitHub sie in den öffentlichen Protokollen als *** schwärzt.
     env:
-      SITE_CODE: ${{ vars.SITE_CODE }}
-      SITE_CODE_ADMIN: ${{ vars.SITE_CODE_ADMIN }}
-      SITE_CODE_PARTNER: ${{ vars.SITE_CODE_PARTNER }}
+      SITE_CODE: ${{ secrets.SITE_CODE }}
+      SITE_CODE_ADMIN: ${{ secrets.SITE_CODE_ADMIN }}
+      SITE_CODE_PARTNER: ${{ secrets.SITE_CODE_PARTNER }}
       SITE_CODE_PARTNER_ENDE: ${{ vars.SITE_CODE_PARTNER_ENDE }}
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +35,7 @@ jobs:
       - name: Zufallscode prüfen
         run: |
           if [ -z "$SITE_CODE" ]; then
-            echo "Die Repository-Variable SITE_CODE fehlt (siehe docs/SETUP.md, Schritt 5)." >&2
+            echo "Das Repository-Secret SITE_CODE fehlt (siehe docs/SETUP.md, Schritt 5)." >&2
             exit 1
           fi
 
@@ -90,7 +92,7 @@ jobs:
           mkdir -p "_pages/${SITE_CODE}"
           cp -r site/. "_pages/${SITE_CODE}/"
           # Optionaler zweiter Zugang mit eigenem Code (z. B. für einen Administrator): gleiche Seite, eigener Ordner.
-          # Löschen der Variable SITE_CODE_ADMIN und ein neuer Lauf sperrt ihn wieder.
+          # Löschen des Secrets SITE_CODE_ADMIN und ein neuer Lauf sperrt ihn wieder.
           if [ -n "$SITE_CODE_ADMIN" ]; then
             if [[ "$SITE_CODE_ADMIN" =~ ^[A-Za-z0-9_-]{8,}$ ]] && [ "$SITE_CODE_ADMIN" != "$SITE_CODE" ]; then
               mkdir -p "_pages/${SITE_CODE_ADMIN}"
@@ -100,7 +102,7 @@ jobs:
             fi
           fi
           # Befristeter Zugang für Datenanbieter (eigener Code): gilt, solange das heutige Datum (Berliner Zeit) vor SITE_CODE_PARTNER_ENDE (JJJJ-MM-TT) liegt.
-          # Ohne gültiges Enddatum wird er nie veröffentlicht. Vorzeitig sperren: Variable SITE_CODE_PARTNER löschen und einen Lauf anstoßen.
+          # Ohne gültiges Enddatum wird er nie veröffentlicht. Vorzeitig sperren: Secret SITE_CODE_PARTNER löschen und einen Lauf anstoßen.
           if [ -n "$SITE_CODE_PARTNER" ]; then
             if ! [[ "$SITE_CODE_PARTNER" =~ ^[A-Za-z0-9_-]{8,}$ ]] || [ "$SITE_CODE_PARTNER" = "$SITE_CODE" ] || [ "$SITE_CODE_PARTNER" = "$SITE_CODE_ADMIN" ]; then
               echo "SITE_CODE_PARTNER ist ungültig (mindestens 8 Zeichen aus A-Z a-z 0-9 _ - und anders als die anderen Codes), der Partner-Zugang wird übersprungen." >&2
@@ -118,6 +120,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _pages
+          retention-days: 1
 
   deploy:
     needs: build
@@ -128,3 +131,13 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      # Das Seiten-Paket enthält die Ordner mit den Zugangscodes im Namen und wäre für angemeldete GitHub-Nutzer
+      # herunterladbar (öffentliches Repo). Nach dem Veröffentlichen wird es nicht mehr gebraucht.
+      - name: Seiten-Paket löschen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.artifacts[] | select(.name=="github-pages") | .id'); do
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}"
+          done
